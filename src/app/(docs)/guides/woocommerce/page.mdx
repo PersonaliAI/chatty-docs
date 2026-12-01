@@ -56,6 +56,10 @@ If you are connecting Chatty to an established WooCommerce store that already ha
   </Card>
   <Card title="4. What if a price or stock level changes in WordPress?" icon="repeat">
     **Dual-Layer Freshness.** Signed webhooks update your indexed catalog within seconds of any edit in WordPress, and Chatty also performs a live bounded REST API check on matched products during chat so shoppers never see stale prices or out-of-stock items.
+
+<Tip title="HTTPS, AES-256-GCM & Durable Queue">
+WooCommerce REST API v3 requires HTTPS. Consumer keys are encrypted at rest using authenticated **AES-256-GCM** (`v2:`), and large catalog syncs run via `CHATTY_JOB_QUEUE_URL` durable Redis Streams workers.
+</Tip>
   </Card>
 </CardGroup>
 
@@ -99,6 +103,10 @@ When you connect with **Read/Write** keys (or click the **Auto-Register Webhooks
 ### 2. Manual Webhook Setup (When Using Read-Only Keys)
 
 If your security policy requires **Read-Only** REST API keys, Chatty displays your dedicated **Webhook Delivery URL** and **Webhook Secret** inside **Dashboard → Integrations → WooCommerce Store**:
+
+---
+
+Chatty registers signed webhook listeners delivering to:
 
 ```text
 https://api.chatty.personaliai.com/api/integrations/woocommerce/webhook/{bot_id}
@@ -206,5 +214,9 @@ Chatty's AI agent uses four specialized tools to interact with your WooCommerce 
 2. `get_woocommerce_store_info`: Inspects live store metadata across categories, tags, attributes, reviews, shipping rates, payment methods, and coupon verification.
 3. `lookup_woocommerce_order`: Verifies customer billing email/phone and displays verified order tracking cards with clickable carrier tracking links.
 4. `lookup_woocommerce_customer`: Looks up customer profiles with mandatory server-side email/phone ownership verification.
+
+<Info>
+You can also inspect status, configure credentials, and trigger WooCommerce catalog syncs directly from Claude Desktop or Cursor using the 3 WooCommerce tools in Chatty's [81-Tool FastMCP Server](/guides/mcp): <code>get_woocommerce_store_status</code>, <code>configure_woocommerce</code>, and <code>sync_woocommerce_products</code>.
+</Info>
 
 <PageNav {...prevNext("/guides/woocommerce")} />

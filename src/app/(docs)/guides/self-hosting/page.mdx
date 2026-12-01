@@ -1,4 +1,4 @@
-﻿export const metadata = { title: "Self-Hosting & Deploy", description: "Run Chatty's frontend and API containers on Docker, Railway, Render, or Heroku-style platforms while keeping Supabase managed." }
+export const metadata = { title: "Self-Hosting & Deploy", description: "Run Chatty on Docker Compose, Kubernetes (Helm), Google Cloud Run, Railway, Render, or Heroku while keeping Supabase managed." }
 
 import { Note, Tip, Warning, Info } from "@/components/mdx/Callout"
 import { PageNav } from "@/components/PageNav"
@@ -6,16 +6,10 @@ import { prevNext } from "@/lib/navigation"
 
 # Self-Hosting & Production Deployment
 
-Chatty's supported self-hosting path moves only the application containers to
-your infrastructure. Supabase remains the managed system of record for Auth,
-Postgres, Storage, Realtime, pgvector, and row-level security. This preserves
-the current data and authentication boundary while allowing the same release
-to run on Docker/VPS, Railway, Render, or a Heroku-style container host.
+Chatty's supported self-hosting contract (`DEPLOYMENT_PROFILE=managed_supabase`) runs stateless, non-root application containers on your infrastructure while keeping **Supabase** as the managed system of record for Auth (JWKS), PostgreSQL (`pgvector`), Row-Level Security, Storage, and Realtime. The exact same OCI images run across **Docker Compose**, **Kubernetes (Helm)**, **Google Cloud Run**, **Render**, **Railway**, and **Heroku**.
 
 <Info>
-The deployment contract is two services: a Next.js frontend and a FastAPI API.
-The default root Compose file does not create a second database, Redis, or
-object store.
+The default deployment contract is two services: a Next.js 16 frontend (`chatty-frontend`) and a FastAPI API (`chatty-api`). Background Redis Streams workers (`--profile automation`), the WAHA WhatsApp bridge (`--profile waha`), and the LiveKit Voice Worker (`Dockerfile.voice-worker`) are opt-in.
 </Info>
 
 ```mermaid
@@ -31,45 +25,46 @@ flowchart TB
         direction LR
         visitor(("Website visitor")):::actor
         operator(("Workspace operator")):::actor
-        channels["WhatsApp · Slack · MCP"]:::actor
+        channels["WhatsApp · Messenger · IG · TikTok · TG · SMS · Slack · MCP"]:::actor
     end
     subgraph edge["Public edge"]
         direction LR
-        tls["TLS · domains · rate limits"]:::edge
-        web["Next.js frontend — dashboard + widget"]:::app
+        tls["TLS 1.3 · domains · rate limits"]:::edge
+        web["Next.js 16 frontend — dashboard + Shadow DOM widget"]:::app
     end
     subgraph compute["Chatty application containers"]
         direction LR
-        api["FastAPI API — chat · RAG · webhooks"]:::app
-        voice["Voice worker — LiveKit Agents"]:::app
+        api["FastAPI API — chat · RAG · 81 MCP tools · /metrics"]:::app
+        workers["Opt-in Redis Streams workers"]:::app
+        voice["Opt-in Voice worker — LiveKit Agents"]:::app
     end
     subgraph managed["Managed Supabase — default profile"]
         direction LR
-        auth["Auth — users + sessions"]:::data
-        postgres["Postgres + pgvector — RLS + migrations"]:::data
+        auth["Auth — JWKS + sessions"]:::data
+        postgres["Postgres + pgvector — RLS + 133 migrations"]:::data
         storage["Storage — knowledge files"]:::data
-        realtime["Realtime — conversation updates"]:::data
+        realtime["Realtime — inbox updates"]:::data
     end
     subgraph integrations["Optional integrations"]
         direction TB
-        llm["LLM providers · Gemini / OpenAI / Anthropic"]:::integration
+        llm["LLMs · Gemini / OpenAI / Anthropic"]:::integration
         calendar["Calendar · Google / Microsoft / Zoom"]:::integration
-        meta["Channels · Meta WhatsApp / Slack"]:::integration
         livekit["Realtime voice · LiveKit Cloud or self-hosted"]:::integration
-        billing["Billing · Lemon Squeezy / webhooks"]:::integration
+        billing["Billing · Polar.sh Merchant of Record"]:::integration
     end
     subgraph targets["Run the same release anywhere"]
         direction LR
         docker["Docker Compose / VPS"]:::deploy
-        railway["Railway"]:::deploy
-        render["Render Blueprint"]:::deploy
-        heroku["Heroku-style host"]:::deploy
+        k8s["Kubernetes Helm Chart"]:::deploy
+        cloudrun["Google Cloud Run"]:::deploy
+        paas["Render / Railway / Heroku"]:::deploy
     end
     visitor --> tls
     operator --> web
     channels --> api
     tls --> web
     web -->|HTTPS| api
+    api --> workers
     api --> voice
     api --> managed
     api --> integrations
@@ -92,229 +87,132 @@ Deploy the complete Chatty application (backend API + frontend dashboard) direct
 
 <Tip>
 **What to prepare before or right after clicking Deploy:**
-1. **Create Free Supabase Project:** Go to [supabase.com](https://supabase.com), create a free project, and copy your **Project URL**, **anon key**, **service_role key**, and **Database Connection URI** from Project Settings.
-2. **Run Migrations Once:** Run `python scripts/apply_migrations.py "<connection_string>"` from `backend/` (or run SQL files in `backend/supabase/migrations/` in Supabase SQL editor) to provision all 67+ tables and vector schemas.
-3. **Get Free Gemini API Key:** Create a key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
-4. **Enter Variables:** When Render or Railway prompts for environment variables, fill in your Supabase credentials, database host/password, and Gemini key.
+1. **Create Free Supabase Project:** Go to [supabase.com](https://supabase.com), create a project, and copy your **Project URL**, **anon/publishable key**, **server secret key**, and **Database Connection URI** from Project Settings.
+2. **Run Migrations Once:** Run `python scripts/apply_migrations.py "<connection_string>"` from `backend/` to apply all SQL migrations and `pgvector` HNSW indexes.
+3. **Provision Required Secrets:** Set `BYOK_ENCRYPTION_KEY` (32-byte key), `FUNCTION_SECRET` (>= 32 bytes), and your LLM key (`GEMINI_API_KEY` or BYOK provider key).
 </Tip>
 
-## 1. Prerequisites and security boundary
+## 1. Prerequisites & Security Boundary
 
-- A Supabase project and database password.
-- A GitHub checkout of the [Chatty repository](https://github.com/PersonaliAI/chatty).
-- A Gemini key or another configured LLM/BYOK provider.
-- One public HTTPS URL for the frontend and one for the API.
-- Docker Engine and the Compose plugin for local testing or a VPS.
+- A [Supabase](https://supabase.com) project and database password.
+- A checkout of [`PersonaliAI/chatty`](https://github.com/PersonaliAI/chatty) (or published multi-arch GHCR images: `ghcr.io/personaliai/chatty-api`, `ghcr.io/personaliai/chatty-frontend`, `ghcr.io/personaliai/chatty-voice-worker`).
+- A Gemini API key (or OpenAI / Anthropic / OpenRouter BYOK key).
+- Public HTTPS domains for the frontend and API.
+- Docker 24+ (or Kubernetes 1.26+ with Helm 3).
 
-Use the Supabase publishable key only in the browser and the secret key only
-on the API. Supabase explains this split in its
-[API key guide](https://supabase.com/docs/guides/getting-started/api-keys).
-Never put a secret key, database password, OAuth secret, webhook token,
-FUNCTION_SECRET, or BYOK encryption key in the frontend or a committed file.
+Keep `NEXT_PUBLIC_SUPABASE_ANON_KEY` in browser bundles and `SUPABASE_SECRET_KEY` strictly server-side. Never place `SUPABASE_SECRET_KEY`, `SUPABASE_DB_PASSWORD`, `FUNCTION_SECRET`, `BYOK_ENCRYPTION_KEY`, or OAuth/webhook secrets in `frontend/`, Docker build args, or committed files.
 
-The provider-neutral self_host profile is a separate advanced deployment. Do
-not enable it when you want to keep the current Supabase project.
+## 2. Create Supabase & Apply 133 Migrations
 
-## 2. Create Supabase and apply migrations
+1. Create a project at [supabase.com](https://supabase.com) close to your compute region.
+2. Copy **Project URL**, **publishable/anon key**, and **server-only secret key** from **Project Settings &rarr; API**.
+3. Copy the **Direct** or **Session pooler** URI from **Project Settings &rarr; Database** (never use the transaction pooler for DDL migrations).
+4. Set your production frontend Site URL and OAuth redirect URLs under **Authentication &rarr; URL Configuration**.
+5. Run the idempotent migration runner:
 
-1. Create a project at [supabase.com](https://supabase.com), choose a region
-   close to the API, and store the database password in a password manager.
-2. In Project Settings → API, copy the project URL, publishable key, and
-   server-only secret key.
-3. In Project Settings → Database → Connection string, copy the direct or
-   session-pooler details. Do not use the transaction pooler for DDL. See
-   [database connections](https://supabase.com/docs/guides/database/connecting-to-postgres).
-4. In Authentication → URL Configuration, set the final frontend Site URL and
-   add the OAuth callback URLs.
-5. Apply the schema once, before production traffic:
-
-~~~powershell
-git clone https://github.com/PersonaliAI/chatty.git
+```bash
+git clone --recurse-submodules https://github.com/PersonaliAI/chatty.git
 cd chatty/backend
 python -m pip install psycopg2-binary
 python scripts/apply_migrations.py "postgresql://postgres:DB_PASSWORD@DB_HOST:5432/postgres"
-~~~
+```
 
-## 3. Generate secrets and configure variables
+## 3. Generate Cryptographic Keys & Configure Variables
 
-~~~powershell
+```bash
 python -c "import secrets; print(secrets.token_urlsafe(32))"  # FUNCTION_SECRET
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"  # BYOK_ENCRYPTION_KEY
-~~~
+python -c "import secrets; print(secrets.token_urlsafe(32))"  # BYOK_ENCRYPTION_KEY (AES-256-GCM)
+```
 
-API variables:
+`BYOK_ENCRYPTION_KEY` derives a 256-bit key for authenticated **AES-256-GCM** (`v2:`) encryption of BYOK LLM keys, OAuth tokens, and omnichannel secrets. Legacy **Fernet** (`gAAAA`) ciphertexts remain transparently readable, and you can rotate keys with zero downtime using `BYOK_ENCRYPTION_PREVIOUS_KEYS`.
 
-| Variable | Value |
-|---|---|
-| DEPLOYMENT_PROFILE | managed_supabase |
-| SUPABASE_URL | project URL |
-| SUPABASE_SECRET_KEY | server-only secret key |
-| SUPABASE_DB_HOST | direct/session database host |
-| SUPABASE_DB_PASSWORD | database password |
-| FUNCTION_SECRET | generated random secret |
-| BYOK_ENCRYPTION_KEY | generated Fernet key |
-| GEMINI_API_KEY | Google AI Studio key |
-| ALLOWED_ORIGINS | exact frontend HTTPS origin |
-| FRONTEND_URL | frontend HTTPS origin |
-| CHATTY_FRONTEND_URL | frontend HTTPS origin |
-| CHATTY_BACKEND_URL | API HTTPS origin |
-| PORT | platform-provided value |
-
-Frontend variables:
+### Required API Variables (`backend/.env`)
 
 | Variable | Value |
 |---|---|
-| NEXT_PUBLIC_SUPABASE_URL | project URL |
-| NEXT_PUBLIC_SUPABASE_ANON_KEY | publishable key |
-| NEXT_PUBLIC_BACKEND_URL | API HTTPS origin |
-| NEXT_PUBLIC_DEPLOYMENT_PROFILE | managed_supabase |
-| NEXT_PUBLIC_LEMON_PORTAL_URL | optional public billing URL |
+| `DEPLOYMENT_PROFILE` | `managed_supabase` |
+| `SUPABASE_URL` | Supabase project URL |
+| `SUPABASE_SECRET_KEY` | Server-only secret key |
+| `SUPABASE_DB_HOST` / `SUPABASE_DB_PASSWORD` | Direct/session database host & password |
+| `FUNCTION_SECRET` | Random 32-byte URL-safe secret |
+| `BYOK_ENCRYPTION_KEY` | Random 32-byte primary encryption key |
+| `BYOK_ENCRYPTION_PREVIOUS_KEYS` | Optional comma-separated rotated keys |
+| `GEMINI_API_KEY` | Google AI Studio key (or set `USE_VERTEX_AI=true`) |
+| `ALLOWED_ORIGINS` | Exact frontend HTTPS origin(s) |
+| `FRONTEND_URL` & `CHATTY_FRONTEND_URL` | Frontend HTTPS origin |
+| `CHATTY_BACKEND_URL` | API HTTPS origin (OAuth/MCP issuer) |
+| `METRICS_TOKEN` | Optional bearer token protecting `GET /metrics` |
 
-Copy optional channel variables from
-[backend/.env.example](https://github.com/PersonaliAI/chatty/blob/main/backend/.env.example).
+### Frontend Build & Runtime Variables (`frontend/.env` & root `.env`)
 
-## 4. Local smoke test
-
-~~~powershell
-docker compose up --build -d backend frontend
-docker compose ps
-curl http://localhost:8000/readyz
-~~~
-
-Wait for a ready response, then test sign-up, sign-in, bot creation, knowledge
-upload, widget chat, and each integration you enabled. Stop with docker compose
-down. The managed Compose file does not create a second Postgres, Redis, or
-object store.
-
-## 5. Docker Compose on a VPS
-
-1. Provision Linux, Docker, a firewall, automatic security updates, and a
-   non-root deployment user.
-2. Clone the repository. Create backend/.env, frontend/.env, and root .env from
-   the examples and restrict them:
-
-~~~bash
-chmod 600 backend/.env frontend/.env .env
-~~~
-
-3. Start the application services:
-
-~~~bash
-docker compose up --build -d backend frontend
-docker compose ps
-curl http://127.0.0.1:8000/readyz
-~~~
-
-4. Put Caddy, nginx, or Traefik in front. Route the frontend domain to port
-   3000 and API domain to port 8000; terminate TLS at the proxy.
-5. Set ALLOWED_ORIGINS, FRONTEND_URL, CHATTY_FRONTEND_URL,
-   CHATTY_BACKEND_URL, and NEXT_PUBLIC_BACKEND_URL to final origins.
-6. Monitor /readyz and logs. Supabase remains responsible for database and
-   storage durability; do not add local database volumes to this profile.
-
-## 6. Railway
-
-Railway maps each Compose service to a separate service. It does not run the
-root Compose file as one application. Follow the official
-[Compose deployment guide](https://docs.railway.com/guides/docker-compose).
-
-1. Create an Empty project and add a service from the GitHub repository.
-2. Select main, set Root Directory to backend, and Dockerfile path to
-   Dockerfile. Add API variables in Variables → Raw Editor.
-3. Generate api.example.com and set CHATTY_BACKEND_URL. Configure /readyz as
-   the healthcheck; Railway injects PORT and waits for a 2xx response. See
-   [Dockerfiles](https://docs.railway.com/builds/dockerfiles) and
-   [healthchecks](https://docs.railway.com/deployments/healthchecks).
-4. Add a second service from the same repository. Set Root Directory to
-   frontend and Dockerfile path to Dockerfile.
-5. Add NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
-   NEXT_PUBLIC_BACKEND_URL, and public billing values. These are build-time
-   values; changing one rebuilds the frontend. See
-   [frontend variables](https://docs.railway.com/guides/frontend-environment-variables).
-6. Generate app.example.com and update API CHATTY_FRONTEND_URL, FRONTEND_URL,
-   and ALLOWED_ORIGINS. Verify logs, login, bot creation, and widget chat.
-   Configure DNS in [Railway Networking](https://docs.railway.com/networking/domains/railway-domains).
-
-## 7. Render
-
-The root render.yaml Blueprint creates chatty-api and chatty-frontend. Render
-supports Docker services, HTTP health checks, and sync: false secret prompts
-([Blueprint reference](https://render.com/docs/blueprint-spec)).
-
-1. Choose New → Blueprint, connect the repository, and select main.
-2. Confirm the two services. Enter all sync: false API secrets and final URLs.
-   Never commit secret values to render.yaml; see
-   [Infrastructure as Code](https://render.com/docs/infrastructure-as-code).
-3. Enter frontend NEXT_PUBLIC_* build values and apply the Blueprint.
-4. Wait for chatty-api /readyz to pass. Render routes traffic only after a
-   healthy 2xx/3xx probe ([health checks](https://render.com/docs/health-checks)).
-5. Attach api.example.com and app.example.com. Update API CORS and Supabase
-   Auth redirects.
-6. Without Blueprints, create two Web Services manually with runtime Docker,
-   root directories backend and frontend, and the same variables. Never put
-   sensitive values in Docker build args or image layers
-   ([Render Docker](https://render.com/docs/docker)).
-
-## 8. Heroku-style container hosts
-
-Heroku uses one web process per app. Use two apps and keep Supabase external.
-The official flow is documented in
-[Container Registry & Runtime](https://devcenter.heroku.com/articles/container-registry-and-runtime).
-
-~~~bash
-heroku login
-heroku container:login
-
-heroku create chatty-api --stack container
-heroku config:set DEPLOYMENT_PROFILE=managed_supabase SUPABASE_URL="..." SUPABASE_SECRET_KEY="..." SUPABASE_DB_HOST="..." SUPABASE_DB_PASSWORD="..." FUNCTION_SECRET="..." BYOK_ENCRYPTION_KEY="..." GEMINI_API_KEY="..." ALLOWED_ORIGINS="https://app.example.com" FRONTEND_URL="https://app.example.com" CHATTY_FRONTEND_URL="https://app.example.com" CHATTY_BACKEND_URL="https://api.example.com" --app chatty-api
-cd backend
-heroku container:push web --app chatty-api
-heroku container:release web --app chatty-api
-cd ..
-heroku domains:add api.example.com --app chatty-api
-
-heroku create chatty-frontend --stack container
-heroku config:set NODE_ENV=production NEXT_PUBLIC_SUPABASE_URL="..." NEXT_PUBLIC_SUPABASE_ANON_KEY="sb_publishable_..." NEXT_PUBLIC_BACKEND_URL="https://api.example.com" NEXT_PUBLIC_DEPLOYMENT_PROFILE=managed_supabase --app chatty-frontend
-cd frontend
-heroku container:push web --app chatty-frontend
-heroku container:release web --app chatty-frontend
-cd ..
-heroku domains:add app.example.com --app chatty-frontend
-~~~
-
-Use config vars, not Dockerfile ENV, for credentials. Heroku's filesystem is
-ephemeral and Compose networking is unavailable. Read the official
-[config vars](https://devcenter.heroku.com/articles/config-vars) and
-[custom domains](https://devcenter.heroku.com/articles/custom-domains) guides.
-
-## 9. Verify, update, and roll back safely
-
-1. GET https://api.example.com/readyz returns HTTP 200 and status ready.
-2. The frontend loads over HTTPS without mixed-content errors.
-3. Supabase sign-up, sign-in, sign-out, password reset, bot creation,
-   knowledge upload, and widget chat work.
-4. OAuth callbacks, WhatsApp webhook, and Slack request URLs use the API domain.
-5. Browser bundles contain only the publishable key; logs contain no secrets.
-6. Enable platform alerts, log retention, Supabase backups, and a rollback plan.
-
-Deploy an immutable Git commit. Apply migrations in a controlled release, then
-deploy API and frontend. If a container fails health checks, roll back to the
-last healthy platform release; do not reset or alter the live Supabase database.
-Rotate leaked Supabase keys, FUNCTION_SECRET, BYOK_ENCRYPTION_KEY, OAuth
-credentials, and channel tokens through the platform secret manager.
-
-## Troubleshooting
-
-| Symptom | Check |
+| Variable | Value |
 |---|---|
-| API exits during startup | SUPABASE_URL or SUPABASE_SECRET_KEY is missing or a placeholder. |
-| /readyz fails | The process is not listening on injected PORT, or Supabase is unreachable. |
-| Browser CORS error | ALLOWED_ORIGINS must contain the exact frontend origin. |
-| Login redirects to the old site | Update Supabase Auth redirect URLs and CHATTY_FRONTEND_URL. |
-| Widget calls the old API | Rebuild after changing NEXT_PUBLIC_BACKEND_URL. |
-| Migration cannot connect | Use direct/session connection, not the transaction pooler. |
-| Render never becomes live | Confirm Dockerfile CMD and /readyz response. |
-| Railway browser failure | Both services need public domains and matching CORS/build values. |
-| Heroku app exits | Use platform PORT; do not expect Compose networking or local volumes. |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase publishable/anon key |
+| `NEXT_PUBLIC_BACKEND_URL` | Public HTTPS API origin |
+| `NEXT_PUBLIC_DEPLOYMENT_PROFILE` | `managed_supabase` |
+| `NEXT_PUBLIC_POLAR_PORTAL_URL` | Optional Polar.sh customer billing portal URL |
+
+Full reference: [`backend/.env.example`](https://github.com/PersonaliAI/chatty/blob/main/backend/.env.example) and [`frontend/.env.example`](https://github.com/PersonaliAI/chatty/blob/main/frontend/.env.example).
+
+## 4. Docker Compose (VPS / Local)
+
+```bash
+cp .env.example .env
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
+chmod 600 .env backend/.env frontend/.env
+
+docker compose up --build -d backend frontend
+docker compose ps
+curl -fsS http://127.0.0.1:8000/health
+curl -fsS http://127.0.0.1:8000/readyz
+```
+
+Put Caddy, Nginx, or Traefik in front to terminate TLS 1.3 and route your frontend domain to port `3000` and API domain to port `8000`.
+
+### Optional Hardened Compose Profiles
+- **Durable Automation Workers (`--profile automation`)**: Set a strong `REDIS_PASSWORD` in `.env` (Redis requires authentication by default) and run:
+  ```bash
+  docker compose --profile automation up -d automation-redis automation-worker campaign-scheduler event-log-worker
+  ```
+- **WhatsApp WAHA Bridge (`--profile waha`)**: Uses a pinned image tag (`devlikeappro/waha:2025.4.1`), requires `WAHA_API_KEY`, and keeps `WAHA_DASHBOARD_ENABLED=False` and `WAHA_SWAGGER_ENABLED=False` by default.
+
+## 5. Kubernetes (Enterprise Helm Chart)
+
+Chatty ships a production Helm chart at [`deploy/helm/chatty/`](https://github.com/PersonaliAI/chatty/tree/main/deploy/helm/chatty) with non-root `securityContext`, HPA, PodDisruptionBudgets, NetworkPolicies, Ingress (with SSE streaming timeouts), External Secrets support, and Prometheus `ServiceMonitor`:
+
+```bash
+helm lint deploy/helm/chatty
+
+helm upgrade --install chatty deploy/helm/chatty \
+  --namespace chatty --create-namespace \
+  --set secrets.existingSecret=chatty-prod-secrets \
+  --set config.SUPABASE_URL="https://your-project.supabase.co" \
+  --set config.CHATTY_FRONTEND_URL="https://chatty.example.com" \
+  --set config.CHATTY_BACKEND_URL="https://api.chatty.example.com" \
+  --set config.ALLOWED_ORIGINS="https://chatty.example.com" \
+  --set ingress.enabled=true \
+  --set ingress.frontendHost="chatty.example.com" \
+  --set ingress.apiHost="api.chatty.example.com" \
+  --set serviceMonitor.enabled=true
+```
+
+Enable optional automation workers with `--set worker.enabled=true` and LiveKit voice worker with `--set voiceWorker.enabled=true`.
+
+## 6. Google Cloud Run
+
+Build immutable `$SHORT_SHA` images via [`backend/cloudbuild-api.yaml`](https://github.com/PersonaliAI/chatty/blob/main/backend/cloudbuild-api.yaml) and mount secrets from Google Secret Manager via `--set-secrets`. See the complete walkthrough in [`backend/DEPLOY_CLOUD_RUN.md`](https://github.com/PersonaliAI/chatty/blob/main/backend/DEPLOY_CLOUD_RUN.md).
+
+## 7. Render & Railway
+
+- **Render Blueprint**: Connect the repository to [Render](https://render.com) — root [`render.yaml`](https://github.com/PersonaliAI/chatty/blob/main/render.yaml) creates `chatty-api` (`healthCheckPath: /readyz`) and `chatty-frontend` (`healthCheckPath: /`) and prompts securely for `sync: false` credentials and `NEXT_PUBLIC_POLAR_PORTAL_URL`.
+- **Railway**: Create two services pointing to `backend/Dockerfile` and `frontend/Dockerfile` with matching env vars and `/readyz` healthcheck on the API.
+
+## 8. Verification, SBOMs & Safe Rollback
+
+1. Verify `GET /health` returns HTTP `200` (`status: ok`) and `GET /readyz` returns HTTP `200` (`status: ready`).
+2. Verify released GHCR images using GitHub CLI provenance attestation (`gh attestation verify oci://ghcr.io/personaliai/chatty-api:2.3.0 --owner PersonaliAI`) and review attached CycloneDX SBOMs on GitHub Releases.
+3. Roll back failed application revisions without rolling back database migrations; always apply forward additive SQL migrations.
 
 <PageNav {...prevNext("/guides/self-hosting")} />

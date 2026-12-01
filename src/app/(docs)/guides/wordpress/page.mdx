@@ -1,19 +1,20 @@
 export const metadata = {
-  title: "WordPress Integration & Knowledge Base Sync",
-  description: "Train your Chatty AI agent on WordPress Pages, Blog Posts, and Articles with 1-click Knowledge Base sync, real-time webhooks, and widget embedding."
+  title: "WordPress Integration, Plugin & Knowledge Base Sync",
+  description: "Install the official Chatty by PersonaliAI WordPress plugin (GPLv2+) and train your AI agent on WordPress Pages and Posts with real-time webhooks, shortcodes, and signed user identity."
 }
 
 import { Note, Tip, Warning, Info } from "@/components/mdx/Callout"
 import { Card, CardGroup } from "@/components/mdx/Card"
 import { ParamField } from "@/components/mdx/ParamField"
+import { WordPressSettingsMockup } from "@/components/mdx/WordPressSettingsMockup"
 import { PageNav } from "@/components/PageNav"
 import { prevNext } from "@/lib/navigation"
 
-# WordPress Integration & Knowledge Base Training
+# WordPress Integration & Official Plugin
 
-Chatty provides a complete, dual-purpose **WordPress Integration** under **Dashboard → Integrations → WordPress Content & KB**:
-1. **1-Click Knowledge Base Training**: Automatically fetch and train your AI agent on all published WordPress **Pages**, **Blog Posts**, and **Articles** via the WordPress REST API (`/wp-json/wp/v2`) or Sitemap XML fallback—with clickable source URL citations in every answer.
-2. **Real-Time Auto-Sync & Widget Embed**: Embed the responsive Chatty widget on your WordPress site and automatically push real-time content updates (`save_post`) to your Knowledge Base whenever you publish or edit a page or post.
+Chatty provides both a **WordPress Knowledge Base Sync** connector and an official **Chatty by PersonaliAI** WordPress plugin (licensed independently under **GPL-2.0-or-later** at [`PersonaliAI/chatty-wordpress-plugin`](https://github.com/PersonaliAI/chatty-wordpress-plugin)):
+1. **1-Click Knowledge Base Training**: Automatically fetch and train your AI agent on published WordPress **Pages** and **Blog Posts** via `/wp-json/wp/v2` (or Sitemap XML fallback) with clickable source citations and real-time `save_post` webhooks.
+2. **Official WordPress Plugin (`v1.3.0`, WP 5.8+ / PHP 7.2+)**: Deferred footer widget loading, granular page/URL targeting, `[chatty_widget]` & `[personaliai_chat]` shortcodes, self-hosted `api_host` support, server-signed `chatty_identity_jwt` filter, Multisite uninstall cleanup, and WooCommerce HPOS compatibility.
 
 ---
 
@@ -99,20 +100,121 @@ add_action('save_post', function ($post_id, $post, $update) {
 To embed the floating Chatty widget or inline chat window on your WordPress site, use the **Official WordPress Plugin** found under **Dashboard → Integrations → Embed Chatbot on Websites → WordPress**:
 
 <CardGroup cols={2}>
-  <Card title="Method A: Plugin Directory" icon="plug">
+  <Card title="Method A: WordPress.org Plugin Directory" icon="plug">
     1. Navigate to <b>Plugins &rarr; Add New Plugin</b> in your WP Admin.<br/>
     2. Search for <code>PersonaliAI Customer Support Chatbot</code>.<br/>
     3. Click <b>Install Now</b>, then <b>Activate</b>.<br/>
     <a href="https://wordpress.org/plugins/personaliai-customer-support-chatbot" target="_blank" rel="noopener noreferrer" className="text-xs text-orange-500 font-semibold underline mt-2 block">View on WordPress.org &rarr;</a>
   </Card>
-  <Card title="Method B: Shortcode Embeds" icon="plug">
-    Embed an inline chat window inside any Gutenberg block, Elementor section, or Divi layout:<br/>
-    <code>[personaliai_chat inline="true" height="650px" width="100%"]</code>
+  <Card title="Method B: GitHub Release ZIP Upload" icon="package">
+    1. Download <code>chatty-by-personaliai.zip</code> from the <a href="https://github.com/PersonaliAI/chatty-wordpress-plugin/releases/latest" target="_blank" rel="noopener noreferrer" className="underline">latest GitHub release</a>.<br/>
+    2. Go to <b>Plugins &rarr; Add New &rarr; Upload Plugin</b>.<br/>
+    3. Choose the ZIP file, upload, and click <b>Activate Plugin</b>.
   </Card>
 </CardGroup>
 
+---
+
+## Configuration
+
+Once activated, open **Settings &rarr; Chatty Widget** in your WordPress admin dashboard:
+
+<WordPressSettingsMockup />
+
+### Settings Fields
+
+<ParamField body="Bot ID" type="string" required>
+  Your Chatty Bot ID (4–128 alphanumeric, hyphen, or underscore characters) from <b>Chatty Dashboard &rarr; Embed &amp; Integrate</b>.
+</ParamField>
+
+<ParamField body="Floating Widget" type="boolean" default="true">
+  Enables or disables the global floating chat launcher across your site. Turn this off if you want to embed the widget exclusively via shortcodes.
+</ParamField>
+
+<ParamField body="Chatty Host URL" type="string" default="https://chatty.personaliai.com">
+  Optional HTTPS origin for self-hosted Chatty frontend deployments (HTTP is permitted only for <code>localhost</code> / <code>127.0.0.1</code> during local development).
+</ParamField>
+
+<ParamField body="Accent Color" type="string">
+  Optional <code>#RRGGBB</code> override. Leave blank to inherit the color scheme configured in the Chatty Dashboard.
+</ParamField>
+
+<ParamField body="Launcher Position" type="string" default="right">
+  Place the floating launcher at <code>right</code> (bottom-right) or <code>left</code> (bottom-left).
+</ParamField>
+
+<ParamField body="Mobile Fullscreen / Greeting Bubble / Sound" type="boolean">
+  Toggle mobile fullscreen panels, proactive greeting teasers, and reply notification chimes.
+</ParamField>
+
+<ParamField body="Display Mode & Pages to Include/Exclude" type="string" default="all">
+  Choose <code>All Pages</code>, <code>Include Only</code>, or <code>Exclude</code>, then provide comma-separated page IDs and/or URL glob patterns (e.g. <code>12, 45, /shop/*, /checkout/*</code>). Query strings are stripped and trailing slashes normalized before matching.
+</ParamField>
+
+<ParamField body="Hide for Admins" type="boolean" default="false">
+  Suppresses the floating widget for logged-in WordPress administrators.
+</ParamField>
+
+---
+
+## Shortcodes
+
+Both **`[chatty_widget]`** and **`[personaliai_chat]`** are registered with identical attributes:
+
+### 1. Inline Support Desk Embed
+Renders a lazy-loaded responsive `<iframe>` pointing to `{chatty_host}/embed/{bot_id}` inside Gutenberg, Elementor, Divi, or Beaver Builder:
+
+```text
+[chatty_widget inline="true" height="650px" width="100%"]
+```
+
+```text
+[personaliai_chat inline="true" bot_id="custom-sales-bot-uuid" height="600px" color="#0EA5E9"]
+```
+
+### 2. Per-Page Floating Override
+Overrides the global bot ID, position, or accent color on a specific landing page (works even when the global floating toggle is off):
+
+```text
+[personaliai_chat bot_id="custom-sales-bot-uuid" position="bottom-left" color="#F97316"]
+```
+
+Supported attributes: `bot_id`, `inline` (`true`/`false`), `height` (default `600px`), `width` (default `100%`), `position` (`left`, `right`, `bottom-left`, `bottom-right`), `color` (`#RRGGBB`), and `title` (accessible iframe title).
+
+---
+
+## Secure Logged-In Customer Identity (`chatty_identity_jwt`)
+
+To identify logged-in WordPress customers safely without exposing user PII or signing secrets in browser JavaScript, mint a short-lived (&le; 5 minutes) HS256 JWT **on your WordPress server** and return it from the `chatty_identity_jwt` filter:
+
+```php
+add_filter(
+    'chatty_identity_jwt',
+    function ( $token, $user, $bot_id ) {
+        if ( ! $user instanceof WP_User || ! $user->exists() ) {
+            return '';
+        }
+        // Mint a short-lived HS256 JWT with iss="chatty-customer",
+        // aud="chatty:{$bot_id}", and sub=(string) $user->ID using your server-side signing secret.
+        return my_site_mint_chatty_jwt( $user, $bot_id );
+    },
+    10,
+    3
+);
+```
+
+When a valid compact JWT is returned, the plugin automatically attaches an inline script calling `window.Chatty.identify(token)` once the `chatty:ready` event fires.
+
+---
+
+## WooCommerce & Multisite Compatibility
+
+- **WooCommerce HPOS (`custom_order_tables`)**: The plugin explicitly declares High-Performance Order Storage compatibility.
+- **WordPress Content Sync API**: Pair the plugin with Chatty's backend WordPress connector (`POST /api/bots/{bot_id}/integrations/wordpress/connect` & `POST /api/integrations/wordpress/webhook/{bot_id}`) and [WooCommerce Integration](/guides/woocommerce) for live catalog, post, and order grounding.
+- **Multisite Clean Uninstall**: Removing the plugin cleans up options cleanly across every site in a WordPress Multisite network.
+
 <Tip>
-If your WordPress site also runs **WooCommerce** for e-commerce products and order tracking, connect both **WordPress Content & KB** (for your informational pages, policies, and blog articles) and **WooCommerce Store** (for live product cards, variations, and order lookups).
+Add your WordPress domain (e.g. <code>yourstore.com</code> and <code>www.yourstore.com</code>) under <b>Bot Settings &rarr; Security &rarr; Allowed Domains</b> in the Chatty Dashboard.
 </Tip>
 
 <PageNav {...prevNext("/guides/wordpress")} />

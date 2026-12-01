@@ -1,6 +1,6 @@
 export const metadata = {
   title: "Complete Webhooks Reference",
-  description: "Comprehensive guide to Chatty's inbound and outbound webhook architecture, cryptographic signature verification, event catalogs, retry engine, and channel handlers."
+  description: "Comprehensive guide to Chatty's inbound and outbound webhook architecture, Standard Webhooks cryptographic verification, event catalogs, retry engine, and channel handlers."
 }
 
 import { Note, Tip, Warning, Info } from "@/components/mdx/Callout"
@@ -11,57 +11,48 @@ import { prevNext } from "@/lib/navigation"
 
 # Complete Webhooks Reference
 
-Chatty utilizes a bi-directional webhook architecture:
-1. **Outbound Developer Webhooks**: Chatty delivers real-time signed JSON events to your servers, CRM, and automation platforms (n8n, Zapier, Make) when customer interactions happen.
-2. **Inbound Channel & Commerce Webhooks**: Chatty ingests live messages and catalog updates from WhatsApp, Instagram, Telegram, Twilio SMS, Inbound Email, and WooCommerce.
+Chatty implements a bi-directional, cryptographically verified webhook architecture:
+1. **Outbound Developer Webhooks**: Signed JSON events delivered to your servers, CRM, and automation platforms (n8n, Zapier, Make) with Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`) and legacy `X-Chatty-Signature` headers.
+2. **Inbound Channel, Commerce & Billing Webhooks**: Live message ingestion from WhatsApp, Messenger, Instagram, TikTok, Telegram, Twilio SMS, Slack, Inbound Email, WooCommerce, WordPress, and Polar.sh billing.
 
 ```mermaid
 flowchart TD
   subgraph Inbound ["Inbound Webhooks (Chatty as Receiver)"]
-    WA["WhatsApp Cloud API\nPOST /webhook/whatsapp"]
-    IG["Instagram Messaging\nPOST /webhook/instagram"]
-    TG["Telegram Bot API\nPOST /webhook/telegram"]
+    WA["WhatsApp / Messenger / IG\nPOST /webhook/{whatsapp,messenger,instagram}"]
+    TT["TikTok / Telegram\nPOST /webhook/{tiktok,telegram}"]
     SMS["Twilio SMS / MMS\nPOST /webhook/twilio/sms"]
-    EM["Inbound Email\nPOST /webhook/email/inbound"]
-    WC["WooCommerce Store\nPOST /api/integrations/woocommerce/webhook/{bot_id}"]
-    CAT["Catalog & ERP\nPOST /api/integrations/catalog/webhook/{bot_id}"]
+    EM["Inbound Email & Slack\nPOST /webhook/email/inbound & /api/webhooks/slack/{bot_id}/*"]
+    WC["WooCommerce & WordPress\nPOST /api/integrations/{woocommerce,wordpress}/webhook/{bot_id}"]
+    POLAR["Polar.sh Billing\nPOST /webhook/polar"]
   end
 
   subgraph ChattyCore ["Chatty Engine"]
-    Router["SSRF-Protected Webhook Router"]
+    Router["Cryptographic Verification + Anti-SSRF Router"]
     Queue["Redis Streams Queue\nchatty:webhooks"]
     Worker["Durable Webhook Worker\nLease-Locked Delivery"]
-    DLQ["Dead-Letter Queue (DLQ)\nchatty_webhook_deliveries"]
+    DLQ["Dead-Letter Stream & Replay\nchatty_webhook_deliveries"]
   end
 
   subgraph Outbound ["Outbound Webhooks (Your Servers / CRM)"]
     CRM["HubSpot / Salesforce / Supabase"]
     Auto["n8n / Zapier / Make"]
-    Custom["Internal APIs & Serverless Lambdas"]
+    Custom["Internal APIs & Serverless Functions"]
   end
 
   Inbound --> Router
   Router --> Queue
   Queue --> Worker
   Worker --> Outbound
-  Worker -. "8 failed attempts" .-> DLQ
+  Worker -. "Exhausted retries" .-> DLQ
 ```
 
 ---
 
 ## Part 1: Outbound Developer Webhooks
 
-Whenever a visitor interacts with your bot, Chatty evaluates active webhook subscriptions for that bot and dispatches events.
+Whenever a visitor interacts with your bot, Chatty evaluates active webhook subscriptions for that bot, pins DNS through the anti-SSRF guard (`app/core/ssrf.py`), and dispatches signed HTTP POST events.
 
 ### Subscribing to Events
-
-#### Via Chatty Dashboard
-1. Go to **Dashboard → Developer API → Webhooks**.
-2. Click **Add Webhook Subscription**.
-3. Enter your HTTPS URL and select the event topics to listen to.
-4. Copy the generated **HMAC Secret Key** (`whsec_...`) immediately.
-
-#### Via Developer REST API
 
 <CodeGroup>
 ```bash title="Register Webhook"
@@ -94,322 +85,164 @@ curl -X DELETE "https://api.chatty.personaliai.com/api/bots/{bot_id}/webhooks/{w
 
 ---
 
-### Outbound Event Catalog & Payload Schemas
-
-All outbound deliveries wrap event data in a standardized envelope:
+### Standard Envelope Schema
 
 ```json title="Standard Envelope Schema"
-{
-  "event": "string",
-  "bot_id": "uuid",
-  "session_id": "string",
-  "timestamp": "ISO-8601 UTC timestamp",
-  "data": { ... }
-}
-```
-
-#### 1. `lead.created`
-Fired the instant a visitor provides contact information or when the flow extracts qualified lead data.
-```json
 {
   "event": "lead.created",
   "bot_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "session_id": "sess_89a0b1c2",
-  "timestamp": "2026-10-23T12:30:00.000Z",
-  "data": {
-    "lead_id": "ld_990142",
-    "name": "Alex Morgan",
-    "email": "alex.morgan@example.com",
-    "phone": "+14155552671",
-    "source_channel": "widget",
-    "custom_fields": {
-      "company_size": "50-200",
-      "estimated_budget": 15000,
-      "urgency": "immediate"
-    }
-  }
+  "timestamp": "2026-11-29T12:30:00.000Z",
+  "data": { }
 }
 ```
 
-#### 2. `message.user`
-Fired when any customer message arrives (from widget, WhatsApp, Instagram, Telegram, SMS, or Email).
-```json
-{
-  "event": "message.user",
-  "bot_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "session_id": "sess_89a0b1c2",
-  "timestamp": "2026-10-23T12:30:15.000Z",
-  "data": {
-    "message_id": "msg_usr_123",
-    "channel": "whatsapp",
-    "content": "Do you offer international shipping to Canada?",
-    "sender_identity": "+14155552671"
-  }
-}
-```
-
-#### 3. `message.assistant`
-Fired when the AI bot replies. Includes response latency in milliseconds and model execution metadata.
-```json
-{
-  "event": "message.assistant",
-  "bot_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "session_id": "sess_89a0b1c2",
-  "timestamp": "2026-10-23T12:30:17.200Z",
-  "data": {
-    "message_id": "msg_ast_456",
-    "content": "Yes! We ship to Canada via DHL Express with 3-5 business day delivery.",
-    "latency_ms": 780,
-    "confidence_score": 0.96,
-    "sources_cited": ["https://mystore.com/shipping-policy"]
-  }
-}
-```
-
-#### 4. `booking.confirmed`
-Fired when an appointment is successfully scheduled through Google Calendar or Microsoft Outlook integrations.
-```json
-{
-  "event": "booking.confirmed",
-  "bot_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "session_id": "sess_89a0b1c2",
-  "timestamp": "2026-10-23T12:31:00.000Z",
-  "data": {
-    "booking_id": "bk_77189bca",
-    "attendee_name": "Elena Rostova",
-    "attendee_email": "elena@example.com",
-    "start_time": "2026-10-25T15:00:00Z",
-    "end_time": "2026-10-25T15:30:00Z",
-    "meeting_url": "https://meet.google.com/xyz-uvwx-rst",
-    "calendar_provider": "google"
-  }
-}
-```
-
-#### 5. `handoff.requested`
-Fired when a visitor asks to speak with a human agent, or when sentiment/frustration analysis triggers human takeover.
-```json
-{
-  "event": "handoff.requested",
-  "bot_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "session_id": "sess_89a0b1c2",
-  "timestamp": "2026-10-23T12:32:10.000Z",
-  "data": {
-    "conversation_id": "conv_4412abef",
-    "reason": "customer_requested_agent",
-    "channel": "widget",
-    "last_user_message": "Can I please speak to someone in technical billing?",
-    "suggested_team": "Billing Support"
-  }
-}
-```
-
-#### 6. `csat.submitted`
-Fired when a customer submits a post-chat rating.
-```json
-{
-  "event": "csat.submitted",
-  "bot_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "session_id": "sess_89a0b1c2",
-  "timestamp": "2026-10-23T12:35:00.000Z",
-  "data": {
-    "rating": 5,
-    "feedback_text": "Super fast and answered my questions immediately!",
-    "agent_type": "ai"
-  }
-}
-```
-
-#### 7. `session.started` & `session.ended`
-- `session.started`: Fired when the conversation is initialized.
-- `session.ended`: Automatically fired by Chatty's background cron scanner when a session has remained idle for 30 consecutive minutes.
-```json
-{
-  "event": "session.ended",
-  "bot_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "session_id": "sess_89a0b1c2",
-  "timestamp": "2026-10-23T13:05:00.000Z",
-  "data": {
-    "idle_minutes": 30,
-    "last_message_at": "2026-10-23T12:35:00.000Z",
-    "total_messages": 8
-  }
-}
-```
+Supported event topics: `lead.created`, `message.user`, `message.assistant`, `booking.confirmed`, `handoff.requested`, `csat.submitted`, `session.started`, and `session.ended`.
 
 ---
 
-### Cryptographic Signature Verification (`X-Chatty-Signature`)
+### Cryptographic Signature Verification (Standard Webhooks & Legacy)
 
-Every outbound POST includes an `X-Chatty-Signature` header containing the HMAC-SHA256 hash of the **raw, unparsed body bytes** signed with your subscription secret.
+Every outbound delivery emits **Standard Webhooks** headers alongside the legacy hex signature:
+- `webhook-id`: Unique delivery identifier (use for replay deduplication)
+- `webhook-timestamp`: Unix epoch seconds (reject deliveries older than 5 minutes to prevent replay attacks)
+- `webhook-signature`: `v1,<base64(HMAC-SHA256(secret_bytes, "{webhook-id}.{webhook-timestamp}.{raw_body}"))>`
+- `X-Chatty-Signature` *(legacy)*: `hex(HMAC-SHA256(secret, raw_body))`
 
 <CodeGroup>
-```python title="Python (FastAPI / Flask / Django)"
-import hmac
+```python title="Python (Standard Webhooks — Recommended)"
+import base64
 import hashlib
+import hmac
+import time
 
-def verify_chatty_signature(raw_body_bytes: bytes, signature_header: str, secret: str) -> bool:
-    """Validate incoming X-Chatty-Signature header."""
-    expected = hmac.new(secret.encode("utf-8"), raw_body_bytes, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature_header)
+def verify_standard_webhook(
+    raw_body: bytes,
+    webhook_id: str,
+    webhook_timestamp: str,
+    webhook_signature: str,
+    secret: str,
+    tolerance_seconds: int = 300,
+) -> bool:
+    if abs(int(time.time()) - int(webhook_timestamp)) > tolerance_seconds:
+        return False
+    key = base64.b64decode(secret[6:]) if secret.startswith("whsec_") else secret.encode("utf-8")
+    signed_payload = f"{webhook_id}.{webhook_timestamp}.".encode("utf-8") + raw_body
+    expected_b64 = base64.b64encode(hmac.new(key, signed_payload, hashlib.sha256).digest()).decode("utf-8")
+    expected = f"v1,{expected_b64}"
+    return any(hmac.compare_digest(expected, part.strip()) for part in webhook_signature.split(" "))
 ```
 
-```typescript title="Node.js / Express / Next.js"
+```typescript title="Node.js / TypeScript (Standard Webhooks — Recommended)"
 import crypto from "crypto";
 
-export function verifyChattySignature(rawBodyBuffer: Buffer, signatureHeader: string, secret: string): boolean {
-  const hmac = crypto.createHmac("sha256", secret);
-  hmac.update(rawBodyBuffer);
-  const expected = hmac.digest("hex");
-  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signatureHeader));
+export function verifyStandardWebhook(
+  rawBody: Buffer,
+  webhookId: string,
+  webhookTimestamp: string,
+  webhookSignature: string,
+  secret: string,
+  toleranceSeconds = 300
+): boolean {
+  if (Math.abs(Math.floor(Date.now() / 1000) - Number(webhookTimestamp)) > toleranceSeconds) {
+    return false;
+  }
+  const key = secret.startsWith("whsec_")
+    ? Buffer.from(secret.slice(6), "base64")
+    : Buffer.from(secret, "utf8");
+  const signedPayload = Buffer.concat([
+    Buffer.from(`${webhookId}.${webhookTimestamp}.`, "utf8"),
+    rawBody,
+  ]);
+  const expected = `v1,${crypto.createHmac("sha256", key).update(signedPayload).digest("base64")}`;
+  return webhookSignature
+    .split(" ")
+    .some((sig) => sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected)));
 }
 ```
 
-```php title="PHP"
-function verify_chatty_signature(string $rawBody, string $signatureHeader, string $secret): bool {
-    $expected = hash_hmac("sha256", $rawBody, $secret);
-    return hash_equals($expected, $signatureHeader);
-}
-```
+```python title="Python (Legacy X-Chatty-Signature)"
+import hashlib
+import hmac
 
-```go title="Go"
-package main
-
-import (
-    "crypto/hmac"
-    "crypto/sha256"
-    "encoding/hex"
-)
-
-func VerifyChattySignature(rawBody []byte, signatureHeader, secret string) bool {
-    mac := hmac.New(sha256.New, []byte(secret))
-    mac.Write(rawBody)
-    expected := hex.EncodeToString(mac.Sum(nil))
-    return hmac.Equal([]byte(expected), []byte(signatureHeader))
-}
+def verify_legacy_chatty_signature(raw_body: bytes, signature_header: str, secret: str) -> bool:
+    expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature_header)
 ```
 </CodeGroup>
 
-<Warning title="Do Not Pre-Parse Body">
-Always calculate the HMAC against the **raw byte buffer**. If your web framework parses the body to JSON first, re-stringifying it can modify key ordering or whitespace, resulting in validation failure.
+<Warning title="Verify Raw Request Bytes">
+Always verify signatures against the **raw, unparsed byte body**. Re-serializing parsed JSON can alter key ordering or whitespace and invalidate the HMAC.
 </Warning>
 
 ---
 
-### Delivery Retries, Lease Locks & Dead-Letter Queue (DLQ)
+### Delivery Retries, Lease Locks & Dead-Letter Replay
 
-Chatty guarantees durable delivery through Redis Streams and database-backed leases:
-
-1. **Inline First Attempt**: When an event triggers, Chatty publishes to the worker queue or attempts immediate HTTP POST.
-2. **Timeout**: Endpoints must return an HTTP `2xx` response within **10 seconds**.
-3. **Lease Locking**: When worker crons pick up retries, they acquire a randomized `processing_token` with a 10-minute lease cutoff. This prevents double-delivery across autoscaled instances.
-4. **Exponential Backoff Schedule**:
-   Failed deliveries are rescheduled across 8 total attempts:
-   | Attempt | Delay Before Next Retry | Cumulative Elapsed Time |
-   |---|---|---|
-   | Attempt 1 | Immediate | 0s |
-   | Attempt 2 | 1 second | 1s |
-   | Attempt 3 | 5 seconds | 6s |
-   | Attempt 4 | 30 seconds | 36s |
-   | Attempt 5 | 5 minutes (300s) | ~5.5 min |
-   | Attempt 6 | 30 minutes (1,800s) | ~35.5 min |
-   | Attempt 7 | 2 hours (7,200s) | ~2.5 hours |
-   | Attempt 8 | 8 hours (28,800s) | ~10.5 hours |
-5. **Dead-Letter Queue**: If an endpoint fails after Attempt 8, delivery status transitions to `failed` and is stored in your bot's DLQ. Failed deliveries can be inspected and manually replayed from **Dashboard → Webhook Logs**.
+1. **Timeout**: Endpoints must acknowledge with HTTP `2xx` within **10 seconds**.
+2. **Lease Locking & Deduplication**: Durable Redis Streams workers (`python -m app.workers.webhook_worker`) acquire concurrency and idempotency leases so horizontally scaled workers never double-deliver.
+3. **Exponential Backoff**: Failed deliveries retry with bounded exponential backoff up to 8 hours.
+4. **Dead-Letter Queue (DLQ)**: Exhausted deliveries are persisted for inspection in **Dashboard &rarr; Webhook Logs** or replayed via `python backend/scripts/replay_dead_letter.py <stream_id>`.
 
 ---
 
 ## Part 2: Inbound Channel Webhooks
 
-Chatty provides production-ready webhook endpoints for receiving events from third-party networks:
-
-### 1. WhatsApp Cloud API Webhook
-- **Verification Endpoint**: `GET https://api.chatty.personaliai.com/webhook/whatsapp`
-  - Validates `hub.mode=subscribe`, `hub.verify_token`, and returns `hub.challenge`.
-- **Receiver Endpoint**: `POST https://api.chatty.personaliai.com/webhook/whatsapp`
-  - Validates Meta's `X-Hub-Signature-256`.
-  - Idempotency: Deduplicates incoming message IDs using Redis keys with a 1-hour TTL.
-  - Automatically downloads voice notes, runs Whisper transcription, and handles images/PDFs.
-
-### 2. Instagram Direct Webhook
-- **Verification Endpoint**: `GET https://api.chatty.personaliai.com/webhook/instagram`
-- **Receiver Endpoint**: `POST https://api.chatty.personaliai.com/webhook/instagram`
-  - Subscribes to `messages`, `messaging_postbacks`, and `message_deliveries`.
-  - Handles story mentions, media attachments, and quick replies.
-
-### 3. Telegram Bot API Webhook
-- **Receiver Endpoint**: `POST https://api.chatty.personaliai.com/webhook/telegram`
-  - Verifies `X-Telegram-Bot-Api-Secret-Token`.
-  - Parses Telegram `update` objects (messages, photos, callback queries).
-
-### 4. Twilio SMS / MMS Webhook
-- **Receiver Endpoint**: `POST https://api.chatty.personaliai.com/webhook/twilio/sms`
-  - Verifies `X-Twilio-Signature` using your Twilio Auth Token.
-  - Normalizes sender phone numbers into E.164 format and parses MMS image attachments.
-
-### 5. Inbound Email Webhook
-- **Receiver Endpoints**:
-  - `POST https://api.chatty.personaliai.com/webhook/email/inbound`
-  - `POST https://api.chatty.personaliai.com/webhook/resend-inbound`
-  - `POST https://api.chatty.personaliai.com/api/webhooks/inbound-email`
-  - Supports Postmark, SendGrid, and Resend inbound parsing.
-  - Automatically strips quoted reply history and runs AI retrieval to generate draft replies for your support agents.
+| Channel | Endpoint(s) | Signature / Verification Header |
+|---|---|---|
+| **WhatsApp Cloud API** | `GET` / `POST /webhook/whatsapp` | `X-Hub-Signature-256` (HMAC-SHA256) |
+| **Facebook Messenger** | `GET` / `POST /webhook/messenger` | `X-Hub-Signature-256` (HMAC-SHA256) |
+| **Instagram Direct** | `GET` / `POST /webhook/instagram` | `X-Hub-Signature-256` (HMAC-SHA256) |
+| **TikTok Business** | `GET` / `POST /webhook/tiktok` | `X-TikTok-Signature` (timestamped HMAC) |
+| **Telegram Bot API** | `POST /webhook/telegram` & `POST /webhook/telegram/{bot_id}` | `X-Telegram-Bot-Api-Secret-Token` |
+| **Twilio SMS / MMS** | `POST /webhook/twilio/sms`, `POST /webhook/sms`, `POST /webhook/sms/{bot_id}` | `X-Twilio-Signature` |
+| **Slack Events & Actions** | `POST /api/webhooks/slack/{bot_id}/events` & `/interactions` | `X-Slack-Signature` + `X-Slack-Request-Timestamp` |
+| **Inbound Support Email** | `POST /webhook/resend-inbound`, `POST /webhook/email/inbound`, `POST /api/webhooks/inbound-email` | Resend webhook secret / `X-Webhook-Secret` |
 
 ---
 
-## Part 3: E-Commerce & Catalog Inbound Webhooks
+## Part 3: E-Commerce, CMS & Payment Webhooks
 
 ### WooCommerce Store Webhook
 - **Endpoint**: `POST https://api.chatty.personaliai.com/api/integrations/woocommerce/webhook/{bot_id}`
-- **Security**: Verifies `X-WC-Webhook-Signature` against your bot's WooCommerce secret.
-- **Handled Topics**:
-  - `product.created`: Ingests and generates vector embeddings for new items.
-  - `product.updated`: Updates prices, sale discounts, variant attributes, and stock status in real-time.
-  - `product.deleted`: Purges removed items from RAG knowledge bases instantly.
-  - `order.created` & `order.updated`: Caches fulfillment, shipment tracking, and delivery status for conversational order inquiries.
+- **Security**: Verifies `X-WC-Webhook-Signature` (HMAC-SHA256 Base64) and deduplicates via `X-WC-Webhook-Delivery-ID`.
+- **Topics**: `product.created`, `product.updated`, `product.deleted`, `order.created`, `order.updated`.
 
-### Catalog ERP/PIM Webhook
-- **Endpoint**: `POST https://api.chatty.personaliai.com/api/integrations/catalog/webhook/{bot_id}`
-- Synchronize product catalog data from SAP, Akeneo, Shopify, or internal databases using your custom `external_id`.
+### WordPress Content Webhook
+- **Endpoint**: `POST https://api.chatty.personaliai.com/api/integrations/wordpress/webhook/{bot_id}`
+- **Action**: Incrementally re-indexes published WordPress posts and pages into the bot's pgvector knowledge base.
 
-```json title="Catalog Sync Event"
-{
-  "event": "product.updated",
-  "external_id": "SKU-99401",
-  "item": {
-    "title": "Aero Carbon Road Bike",
-    "price": 2899.00,
-    "in_stock": true,
-    "inventory_count": 18
-  }
-}
-```
+### Bot Payment Provider Webhooks
+- **Endpoint**: `POST https://api.chatty.personaliai.com/api/bots/{bot_id}/webhooks/payments/{provider}`
+- **Action**: Updates in-chat checkout order statuses and triggers automated confirmation emails.
 
 ---
 
-## Part 4: Billing & Subscription Webhooks
+## Part 4: Platform Billing Webhooks (Polar.sh)
 
-- **Endpoint**: `POST https://api.chatty.personaliai.com/webhook/lemonsqueezy`
-- **Security**: Verifies Lemon Squeezy's `X-Signature`.
-- **Handled Events**: `subscription_created`, `subscription_updated`, `subscription_cancelled`, `subscription_resumed`, and `order_created`.
-- **Automations**: Automatically provisions plan quotas, updates team seats, and tracks affiliate referral commissions.
+Chatty uses **Polar.sh** as its primary Merchant of Record for hosted plans:
+
+- **Endpoint**: `POST https://api.chatty.personaliai.com/webhook/polar`
+- **Security**: Verifies Polar.sh Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature` / `X-Polar-Signature`) against `POLAR_WEBHOOK_SECRET`.
+- **Automations**: Provisions plan quotas (`Hobby`, `Standard`, `Business`), updates billing status, and tracks affiliate commissions.
+- *(Legacy compatibility route `POST /webhook/lemonsqueezy` remains available for migrated subscriptions.)*
 
 ---
 
-## Best Practices & Security Checklist
+## Security Best Practices
 
 <CardGroup cols={2}>
-  <Card title="Acknowledge Immediately" icon="zap">
-    Return an HTTP `200 OK` response within 10 seconds. Offload processing to a background job queue (Redis, Celery, SQS, BullMQ).
+  <Card title="Acknowledge Fast" icon="zap">
+    Return HTTP `200 OK` within 10 seconds and offload slow downstream work to an asynchronous queue.
   </Card>
-  <Card title="Always Validate Signatures" icon="lock">
-    Reject any request that fails `X-Chatty-Signature` verification with an immediate `401 Unauthorized`.
+  <Card title="Verify Signatures + Timestamp" icon="lock">
+    Validate `webhook-signature` (or legacy `X-Chatty-Signature`) and reject timestamps outside a 5-minute window to defeat replay attacks.
   </Card>
-  <Card title="Ensure Idempotency" icon="repeat">
-    Network retries may cause duplicate delivery attempts. Use the event payload `delivery_id` or `session_id` + `timestamp` as an idempotency key.
+  <Card title="Use webhook-id for Idempotency" icon="repeat">
+    Store processed `webhook-id` values so retries never create duplicate CRM records.
   </Card>
-  <Card title="SSRF Protection" icon="shield">
-    Chatty validates outbound destination IPs and pins DNS connections to prevent internal network and loopback probing.
+  <Card title="Anti-SSRF Enforcement" icon="shield">
+    Outbound webhooks reject private RFC 1918, CGNAT, loopback, link-local, and cloud metadata IPs at registration and delivery time with DNS pinning.
   </Card>
 </CardGroup>
 

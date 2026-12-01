@@ -1,6 +1,6 @@
 export const metadata = {
   title: "Omnichannel Integrations",
-  description: "Connect WhatsApp, Instagram Direct, Telegram, Slack, Twilio SMS, and Inbound Email into a single unified AI customer support inbox."
+  description: "Connect WhatsApp, Facebook Messenger, Instagram Direct, TikTok Business, Telegram, Twilio SMS, Inbound Email, and Slack into one unified AI support inbox."
 }
 
 import { Note, Tip, Warning, Info } from "@/components/mdx/Callout"
@@ -9,34 +9,36 @@ import { CodeGroup } from "@/components/mdx/CodeGroup"
 import { PageNav } from "@/components/PageNav"
 import { prevNext } from "@/lib/navigation"
 
-# Omnichannel Integrations
+# 7-Channel Omnichannel Hub
 
-Chatty unifies all your customer communication channels into one AI-powered inbox. Whether a customer reaches out via your website widget, WhatsApp, Instagram DM, Telegram, SMS, Slack, or email, your Chatty bot provides immediate, consistent, and context-aware responses across all platforms.
+Chatty unifies every major customer conversation channel into one AI-powered helpdesk inbox (`backend/app/services/omnichannel/pipeline.py`). Messages from your web widget, **WhatsApp**, **Facebook Messenger**, **Instagram Direct**, **TikTok Business Messaging**, **Telegram**, **Twilio Two-Way SMS**, and **Inbound Support Email** flow through one normalized event pipeline with unified contact identity, Visual Flow routing, and 1-click human takeover — plus **Slack** escalation alerts for your support team.
 
 ```mermaid
 flowchart TD
-  subgraph Channels ["Customer Touchpoints"]
-    W["Web Widget & Mobile SDKs"]
-    WA["WhatsApp Business"]
-    IG["Instagram Direct"]
-    TG["Telegram Bot"]
-    SMS["Twilio SMS / MMS"]
-    EM["Inbound Email"]
+  subgraph Channels ["7 Customer Channels + Web/Voice"]
+    W["Web Widget & LiveKit Voice"]
+    WA["WhatsApp Cloud API (wa:)"]
+    FB["Facebook Messenger (fb:)"]
+    IG["Instagram Direct (ig:)"]
+    TT["TikTok Business (tt:)"]
+    TG["Telegram Bot (tg:)"]
+    SMS["Twilio Two-Way SMS (sms:)"]
+    EM["Inbound Support Email (email:)"]
   end
 
   subgraph Chatty ["Chatty Omnichannel Core"]
-    Router["Unified Channel Router"]
-    ID["Contact Identity Resolution"]
-    Brain["RAG Knowledge & AI Engine"]
-    Inbox["Live Human Inbox & Takeover"]
+    Verify["HMAC / Secret Verification (<40ms Fast ACK)"]
+    ID["Contact Identity & DLP PII Scrubber"]
+    Brain["Flow Builder + RAG Knowledge Brain"]
+    Inbox["Live Human Inbox & 1-Click Takeover"]
   end
 
   subgraph Escalation ["Team Escalation"]
-    Slack["Slack Alerts & Channels"]
+    Slack["Slack Alerts & Interactive Takeover"]
   end
 
-  W & WA & IG & TG & SMS & EM --> Router
-  Router --> ID
+  W & WA & FB & IG & TT & TG & SMS & EM --> Verify
+  Verify --> ID
   ID --> Brain
   Brain --> Inbox
   Inbox -. "Human Escalation" .-> Slack
@@ -47,135 +49,126 @@ flowchart TD
 ## Supported Channels Overview
 
 <CardGroup cols={3}>
-  <Card title="WhatsApp Business" icon="chat">
-    Official Meta Cloud API with Embedded Signup, catalog messages, voice notes, and media attachments.
+  <Card title="WhatsApp Cloud API" icon="chat">
+    Official Meta Cloud API with Embedded Signup, 24-hour window enforcement, templates, quick-reply buttons (max 3), voice notes, and WooCommerce product cards.
+  </Card>
+  <Card title="Facebook Messenger" icon="chat">
+    Native Meta Graph API messaging with quick replies (max 13), postbacks, attachments, and `X-Hub-Signature-256` verification.
   </Card>
   <Card title="Instagram Direct" icon="camera">
-    Direct messaging, story mention replies, and customer service automation powered by Meta Graph API.
+    Direct messages, story mention replies, and quick replies via Meta Graph API with instant live human takeover.
+  </Card>
+  <Card title="TikTok Business" icon="chat">
+    TikTok Business Messaging webhooks (`X-TikTok-Signature`) with text and quick-reply button normalization (max 3).
   </Card>
   <Card title="Telegram Bot" icon="telegram">
-    Instant setup via `@BotFather` token with rich markdown, inline buttons, and media file support.
+    `@BotFather` token integration with Markdown, dynamic multi-row inline keyboards, media handling, and `X-Telegram-Bot-Api-Secret-Token` auth.
   </Card>
-  <Card title="Slack Integration" icon="slack">
-    Escalate unresolved bot chats directly into team channels with 1-click human agent takeover buttons.
+  <Card title="Twilio Two-Way SMS" icon="phone">
+    Global SMS/MMS threading, E.164 normalization, numbered button fallback (`Reply [1] or [2]`), and deterministic TCPA `STOP`/`UNSUBSCRIBE` opt-out enforcement.
   </Card>
-  <Card title="Twilio SMS / MMS" icon="phone">
-    Send and receive text and picture messages worldwide with automatic two-way threading.
+  <Card title="Inbound Support Email" icon="mail">
+    Resend, Postmark, and SendGrid inbound email parsing with automatic quoted-reply stripping and AI-assisted agent drafts.
   </Card>
-  <Card title="Email Inbound" icon="mail">
-    Turn incoming support emails (Postmark, SendGrid) into structured tickets with AI draft replies.
+  <Card title="Slack Team Escalations" icon="slack">
+    Signed Slack Events & Interactive Actions (`/api/webhooks/slack/{bot_id}/*`) routing escalations and 1-click takeover links to team channels.
   </Card>
 </CardGroup>
 
 ---
 
-## Unified Contact Identity
+## Unified Contact Identity & Secret Isolation
 
-When customers switch between channels (for example, initiating a chat on your website and later texting on WhatsApp), Chatty's **Contact Identity Engine** unifies their profile based on:
-1. **Verified Phone Number** (E.164 format across WhatsApp and SMS)
-2. **Email Address** (captured in chat, widget login, or inbound email)
-3. **External Customer ID** (from your CRM or WooCommerce store)
-
-All previous messages, captured leads, order histories, and internal agent notes are preserved under a single unified thread in your Chatty Live Inbox.
+- **Cross-Channel Contact Resolution**: Unifies visitor threads by verified phone number (E.164), email address, or external WooCommerce/CRM ID.
+- **Non-Destructive Encrypted Secret Store**: All channel tokens and webhook secrets are encrypted at rest with authenticated **AES-256-GCM** inside a non-destructive JSONB envelope (`omnichannel_config`) so updating one channel never overwrites credentials for another.
+- **Smart UI Normalization**: Interactive flow buttons adapt cleanly per surface (native inline keyboard grids on Telegram, quick replies on WhatsApp/Messenger/TikTok, and numbered text prompts on SMS).
 
 ---
 
 ## Channel Setup Guides
 
 ### 1. WhatsApp Business (Meta Cloud API)
-
-Chatty provides official Meta Cloud API integration with zero third-party markups.
-
-1. Open **Dashboard → Bot Settings → Integrations → WhatsApp**.
-2. Click **Connect with WhatsApp** to launch Meta's Embedded Signup dialog.
-3. Select or create your Meta Business Account and assign your phone number.
-4. Chatty automatically subscribes your phone number to the WhatsApp webhook:
+1. Open **Dashboard &rarr; Integrations &rarr; WhatsApp** (or call `POST /api/integrations/whatsapp/start`).
+2. Complete Meta Embedded Signup and assign your business phone number.
+3. Webhook endpoint (verified via `X-Hub-Signature-256`):
    ```text
    GET / POST https://api.chatty.personaliai.com/webhook/whatsapp
    ```
-5. Send a test message to your WhatsApp number. The AI bot will reply immediately.
 
-<Tip title="Rich Media & Catalog Support">
-Chatty natively handles WhatsApp incoming voice notes (auto-transcribed via Whisper), image/PDF documents, and renders WooCommerce product carousels directly in chat.
-</Tip>
-
-### 2. Instagram Direct Messages
-
-1. Ensure your Instagram account is an **Instagram Professional / Business Account** and linked to a Facebook Page.
-2. In Meta Business Manager, enable **Allow Access to Messages** in Instagram App settings.
-3. In Chatty Dashboard under **Integrations → Instagram**, connect your Meta account.
-4. Set the Instagram webhook in your Meta App:
-   - **Callback URL**: `https://api.chatty.personaliai.com/webhook/instagram`
-   - **Verify Token**: Found in your Chatty bot settings
-   - **Subscribed Fields**: `messages`, `messaging_postbacks`, `message_deliveries`
-
-### 3. Telegram Bot
-
-1. Open Telegram and search for `@BotFather`.
-2. Send `/newbot`, choose a display name and username (ending in `bot`).
-3. Copy the **HTTP API Token** provided by BotFather (e.g. `123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ`).
-4. In Chatty, go to **Integrations → Telegram**, paste your API token, and click **Connect**.
-5. Chatty automatically sets the Telegram webhook:
-   ```bash title="Webhook Registration"
-   https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://api.chatty.personaliai.com/webhook/telegram
-   ```
-
-### 4. Twilio SMS / MMS
-
-1. In your [Twilio Console](https://console.twilio.com), copy your **Account SID** and **Auth Token**.
-2. Navigate to your active phone number under **Phone Numbers → Manage → Active numbers**.
-3. Under **Messaging Configuration**, set **A MESSAGE COMES IN**:
-   - **Webhook**: `POST https://api.chatty.personaliai.com/webhook/twilio/sms`
-4. In Chatty Dashboard, enter your Twilio credentials and assigned phone number.
-5. Inbound SMS and MMS picture messages will now route to your Chatty bot.
-
-### 5. Slack Escalation & Takeover
-
-Connect your internal team Slack workspace so support engineers can monitor bots and take over conversations in real time:
-
-1. In Chatty Dashboard, open **Integrations → Slack**.
-2. Click **Add to Slack** or configure an **Incoming Webhook URL** and default alert channel (e.g. `#support-escalations`).
-3. When a visitor requests human escalation or the AI confidence score drops below your threshold, Chatty posts an alert to Slack:
-   - Visitor summary and sentiment analysis
-   - Conversation transcript preview
-   - Interactive button: **Take Over in Chatty** (opens live chat console)
-
-### 6. Email Inbound (Postmark & SendGrid)
-
-Turn standard support emails (`support@yourcompany.com`) into conversational Chatty threads:
-
-1. Configure your mail provider (Postmark, SendGrid, or Cloudflare Email Routing) to forward inbound messages via webhook to:
+### 2. Facebook Messenger
+1. Connect your Facebook Page under **Dashboard &rarr; Integrations &rarr; Messenger** (`POST /api/integrations/messenger/start`).
+2. Configure Meta Messenger webhook:
    ```text
-   POST https://api.chatty.personaliai.com/api/inbound/email
+   GET / POST https://api.chatty.personaliai.com/webhook/messenger
    ```
-2. Include the bot's secret header `X-Chatty-Email-Token` or route by recipient alias (e.g. `bot-{bot_id}@inbound.chatty.personaliai.com`).
-3. Chatty parses email bodies, strips quoted email reply chains, executes RAG retrieval, and generates drafted replies ready for one-click agent approval.
+
+### 3. Instagram Direct
+1. Link your Instagram Professional account to your Facebook Page and connect via **Integrations &rarr; Instagram** (`POST /api/integrations/instagram/start`).
+2. Webhook endpoint (`X-Hub-Signature-256`):
+   ```text
+   GET / POST https://api.chatty.personaliai.com/webhook/instagram
+   ```
+
+### 4. TikTok Business Messaging
+1. Connect via **Dashboard &rarr; Integrations &rarr; TikTok** (`POST /api/integrations/tiktok/start`).
+2. Webhook endpoint (timestamped `X-TikTok-Signature`):
+   ```text
+   GET / POST https://api.chatty.personaliai.com/webhook/tiktok
+   ```
+
+### 5. Telegram Bot
+1. Create a bot with `@BotFather` and copy the HTTP API token.
+2. Paste the token under **Integrations &rarr; Telegram** and register the webhook (`POST /api/integrations/telegram/set-webhook`):
+   ```text
+   POST https://api.chatty.personaliai.com/webhook/telegram/{bot_id}
+   ```
+   Chatty enforces `X-Telegram-Bot-Api-Secret-Token` on every update.
+
+### 6. Twilio Two-Way SMS / MMS
+1. Set your Twilio number's **A MESSAGE COMES IN** webhook to:
+   ```text
+   POST https://api.chatty.personaliai.com/webhook/twilio/sms
+   ```
+   *(Per-bot routing is also supported at `POST /webhook/sms/{bot_id}`.)*
+2. Configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and E.164 `TWILIO_FROM_NUMBER`. Chatty verifies `X-Twilio-Signature` and deterministically honors `STOP`, `UNSUBSCRIBE`, `CANCEL`, and `QUIT` keywords.
+
+### 7. Inbound Support Email (Resend / Postmark / SendGrid)
+Configure your inbound email webhook to target:
+- **Resend Inbound (Primary)**: `POST https://api.chatty.personaliai.com/webhook/resend-inbound`
+- **Generic / Postmark / SendGrid Inbound**: `POST https://api.chatty.personaliai.com/webhook/email/inbound` or `POST https://api.chatty.personaliai.com/api/webhooks/inbound-email`
+
+Chatty validates the webhook secret, strips quoted reply chains, executes RAG retrieval, and threads replies directly into the Live Inbox.
+
+### 8. Slack Escalation & Interactive Takeover
+1. Configure Slack under **Integrations &rarr; Slack** (`POST /api/bots/{bot_id}/integrations/slack`).
+2. Point Slack Events API & Interactivity URLs to:
+   ```text
+   POST https://api.chatty.personaliai.com/api/webhooks/slack/{bot_id}/events
+   POST https://api.chatty.personaliai.com/api/webhooks/slack/{bot_id}/interactions
+   ```
+   All Slack payloads are verified via `X-Slack-Signature` and `X-Slack-Request-Timestamp`.
 
 ---
 
 ## Testing Channel Connections via API
 
-You can trigger synthetic connection diagnostics via Chatty's test endpoints:
-
 <CodeGroup>
 ```bash title="Test WhatsApp"
-curl -X POST \
-  "https://api.chatty.personaliai.com/api/integrations/whatsapp/test" \
+curl -X POST "https://api.chatty.personaliai.com/api/integrations/whatsapp/test" \
   -H "Authorization: Bearer chatty_sk_..." \
-  -d "bot_id=YOUR_BOT_ID"
+  -H "Content-Type: application/json" \
+  -d '{"bot_id": "YOUR_BOT_ID"}'
 ```
 
 ```bash title="Test Telegram"
-curl -X POST \
-  "https://api.chatty.personaliai.com/api/integrations/telegram/test" \
+curl -X POST "https://api.chatty.personaliai.com/api/integrations/telegram/test" \
   -H "Authorization: Bearer chatty_sk_..." \
   -H "Content-Type: application/json" \
   -d '{"bot_id": "YOUR_BOT_ID", "bot_token": "YOUR_TELEGRAM_TOKEN"}'
 ```
 
-```bash title="Test Twilio SMS"
-curl -X POST \
-  "https://api.chatty.personaliai.com/api/integrations/sms/test" \
+```bash title="Test TikTok / Messenger / SMS"
+curl -X POST "https://api.chatty.personaliai.com/api/integrations/sms/test" \
   -H "Authorization: Bearer chatty_sk_..." \
   -H "Content-Type: application/json" \
   -d '{"bot_id": "YOUR_BOT_ID", "to_phone": "+15551234567"}'
@@ -184,11 +177,8 @@ curl -X POST \
 
 ---
 
-## Human Agent Takeover Across Channels
+## Live Human Agent Takeover Across Channels
 
-Regardless of which channel a conversation originates on, human agents can step in at any time:
-- In the Chatty Live Inbox, clicking **Pause AI & Take Over** halts automated bot responses on WhatsApp, Instagram, Telegram, SMS, and Web widget simultaneously.
-- When an agent types a response in the Chatty dashboard, Chatty formats and transmits the message back to the customer's native channel (e.g. sending a WhatsApp text, Instagram DM, or Telegram reply).
-- Clicking **Resume AI** returns control back to your custom-trained agent.
+Clicking **Pause AI & Take Over** in the Live Inbox sets `ai_paused: true` across any channel (`wa:`, `fb:`, `ig:`, `tt:`, `tg:`, `sms:`, `email:`, or web widget). Replies typed by support agents are dispatched back to the customer's native platform automatically until an agent clicks **Resume AI**.
 
 <PageNav {...prevNext("/guides/omnichannel")} />
