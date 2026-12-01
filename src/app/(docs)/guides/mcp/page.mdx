@@ -1,4 +1,4 @@
-export const metadata = { title: "MCP Server", description: "Connect Claude Desktop, Cursor, or AI coding agents to control and automate your Chatty bots via the Model Context Protocol." }
+export const metadata = { title: "MCP Server", description: "Connect Claude Desktop, Cursor, Claude Code, or Codex to control and automate Chatty via the official 81-tool FastMCP Server." }
 
 import { Note, Tip, Warning, Info } from "@/components/mdx/Callout"
 import { Card, CardGroup } from "@/components/mdx/Card"
@@ -8,61 +8,73 @@ import { prevNext } from "@/lib/navigation"
 
 # Model Context Protocol (MCP) Server
 
-Chatty provides a first-class [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server. With MCP, autonomous AI agents inside **Claude Desktop**, **Cursor IDE**, **Claude Code**, or **Windsurf** can inspect, configure, train, and monitor your entire chatbot fleet using natural conversation.
+Chatty ships an official **81-tool FastMCP Server** (`backend/app/routers/mcp.py`) mounted over streamable HTTP at `/mcp`. Autonomous AI agents inside **Claude Desktop**, **Claude Code**, **Cursor IDE**, **Windsurf**, or **Codex** can inspect, configure, train, audit, and operate your entire chatbot fleet directly against real production tables.
 
 ---
 
-## The 8 Core MCP Tool Suites
-
-Chatty exposes 8 dedicated tool suites through its streamable HTTP MCP interface:
+## 81 FastMCP Tools Across 13 Functional Categories
 
 <AccordionGroup>
-  <Accordion title="1. Bot Lifecycle Suite">
-    - `list_chatbots`: List all bots on your account with IDs, names, models, and status.
-    - `create_chatbot`: Spin up a new bot with custom system prompts, welcome messages, and initial settings.
-    - `get_chatbot`: Retrieve detailed parameters for a specific bot UUID.
-    - `update_chatbot`: Modify temperature, LLM model choice (Gemini 2.5 Pro/Flash, GPT-4o), or system guardrails.
-    - `delete_chatbot`: Decommission and archive a bot instance.
+  <Accordion title="1. Bot Lifecycle & Instructions (8 tools)">
+    - `list_chatbots`, `create_chatbot`, `get_chatbot`, `update_chatbot`, `clone_chatbot`, `delete_chatbot`
+    - `get_chatbot_instructions`, `update_chatbot_instructions`
   </Accordion>
 
-  <Accordion title="2. Knowledge & Vector RAG Suite">
-    - `list_chatbot_knowledge`: Enumerate indexed documents, crawled URLs, and manual text snippets.
-    - `add_chatbot_knowledge`: Ingest new text blocks, documentation URLs, or file URLs into vector embeddings.
-    - `delete_chatbot_knowledge`: Purge outdated knowledge sources from the pgvector database.
-    - `sync_knowledge_source`: Trigger an immediate re-index of connected Google Drive folders or sitemaps.
+  <Accordion title="2. Widget Customizer & Embed Studio (4 tools)">
+    - `customize_widget_styling`, `analyze_widget_design`, `preview_widget_html`, `generate_embed_code`
   </Accordion>
 
-  <Accordion title="3. Styling & Theme Engine Suite">
-    - `get_chatbot_theme`: Inspect widget styling, brand colors, typography, and launcher icon settings.
-    - `update_chatbot_theme`: Update primary colors, dark/light theme defaults, launcher positions, or custom CSS rules.
+  <Accordion title="3. Visual Flow Builder & Campaigns (7 tools)">
+    - `get_conversation_flow`, `update_conversation_flow`
+    - `create_campaign`, `list_campaigns`, `update_campaign`, `delete_campaign`, `get_campaign_analytics`
   </Accordion>
 
-  <Accordion title="4. Visual Flow & Decision Trees Suite">
-    - `get_visual_flow`: Fetch the structured visual decision tree and multi-branch logic for conversational flows.
-    - `update_visual_flow`: Programmatically modify conversation paths, question nodes, and branch logic.
+  <Accordion title="4. Knowledge Base, Crawler & RAG Diagnostics (10 tools)">
+    - `add_chatbot_knowledge`, `crawl_website_knowledge`, `upload_knowledge_document`, `sync_cloud_storage`
+    - `list_knowledge_sources`, `delete_knowledge_source`, `test_rag_retrieval`, `get_knowledge_sync_status`, `purge_bot_knowledge`, `test_chatbot_reply`
   </Accordion>
 
-  <Accordion title="5. Campaigns & Proactive Triggers Suite">
-    - `list_campaigns`: View active trigger campaigns, delay timers, and URL matching patterns.
-    - `create_campaign`: Set up proactive popup notifications for high-intent pages (e.g. pricing or cart checkout).
+  <Accordion title="5. Help Center CMS (10 tools)">
+    - `list_help_center_categories`, `create_help_center_category`, `update_help_center_category`, `delete_help_center_category`
+    - `list_help_center_articles`, `get_help_center_article`, `create_help_center_article`, `update_help_center_article`, `delete_help_center_article`, `get_help_center_analytics`
   </Accordion>
 
-  <Accordion title="6. Voice & Multimodal Settings Suite">
-    - `get_voice_settings`: Inspect speech synthesis preferences, ElevenLabs voice IDs, and audio speed.
-    - `update_voice_settings`: Toggle voice input/transcription options and adjust speech recognition models.
+  <Accordion title="6. Live Inbox, Takeover & Identity (7 tools)">
+    - `list_conversations`, `get_conversation_transcript`, `human_agent_takeover`, `send_agent_message`
+    - `add_conversation_internal_note`, `list_conversation_notes`, `get_customer_identity_guide`
   </Accordion>
 
-  <Accordion title="7. Live Inbox & Human Takeover Suite">
-    - `list_active_conversations`: Enumerate open visitor threads, unread counts, and escalation flags.
-    - `send_agent_message`: Transmit a human operator reply directly into a live chat session.
-    - `pause_ai_stream`: Set `ai_paused: true` to prevent the bot from responding while an agent handles the user.
-    - `resume_ai_stream`: Restore automated AI responses for the thread.
+  <Accordion title="7. Leads, GDPR Export & Calendar Scheduling (7 tools)">
+    - `configure_lead_capture`, `list_leads`, `export_leads`, `get_mailbox_logs`, `export_visitor_data`
+    - `configure_calendar_integration`, `list_meetings`
   </Accordion>
 
-  <Accordion title="8. Security & Analytics Suite">
-    - `analyze_chatbot`: Aggregate total conversations, message counts, resolved tickets, and CSAT scores.
-    - `audit_security_settings`: Verify domain allowlists, rate limiting configurations, and public token status.
-    - `export_bot_logs`: Download audit trails and conversation transcripts for compliance reviews.
+  <Accordion title="8. Analytics, CSAT & Performance Scorecard (5 tools)">
+    - `analyze_chatbot`, `discover_knowledge_gaps`, `analyze_sentiment_trends`, `get_feedback_and_csat`, `get_bot_performance_scorecard`
+  </Accordion>
+
+  <Accordion title="9. Guardrails, BYOK, Team RBAC & Security Controls (8 tools)">
+    - `configure_guardrails`, `configure_byok`, `manage_team_members`, `configure_notifications`
+    - `configure_domain_allowlist`, `get_audit_logs`, `get_account_billing`, `list_api_keys` / `create_api_key` / `revoke_api_key`
+  </Accordion>
+
+  <Accordion title="10. Outbound Webhooks (3 tools)">
+    - `create_webhook_subscription`, `list_webhook_subscriptions`, `delete_webhook_subscription`
+  </Accordion>
+
+  <Accordion title="11. WooCommerce E-Commerce Sync (3 tools)">
+    - `get_woocommerce_store_status`, `configure_woocommerce`, `sync_woocommerce_products`
+  </Accordion>
+
+  <Accordion title="12. Omnichannel Integrations (2 tools)">
+    - `configure_slack_escalation`, `configure_whatsapp_integration`
+  </Accordion>
+
+  <Accordion title="13. LiveKit Voice Studio, Demos & Visual Telemetry (5 tools + Resources & Prompts)">
+    - `get_voice_agent_config`, `configure_voice_agent`, `get_voice_agent_embed_code`
+    - `generate_claimable_demo_bot`, `get_dashboard_screenshots`
+    - **Live Resources**: `chatty://bots/{bot_id}/voice-config`, `chatty://dashboard/screenshots`
+    - **Guided Prompts**: `setup-voice-agent`, `audit-and-optimize-bot`, `build-bot-from-brand`
   </Accordion>
 </AccordionGroup>
 
@@ -70,14 +82,17 @@ Chatty exposes 8 dedicated tool suites through its streamable HTTP MCP interface
 
 ## Client Configuration
 
-Chatty's MCP endpoint is hosted at:
-```
+Chatty Cloud's MCP endpoint is hosted at:
+
+```text
 https://api.chatty.personaliai.com/mcp
 ```
 
-### 1. Claude Desktop Setup
+*(For self-hosted deployments, replace the origin with your `CHATTY_BACKEND_URL`.)*
 
-Edit your Claude Desktop configuration file:
+### 1. Claude Desktop
+
+Edit `claude_desktop_config.json`:
 - **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
 - **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
 
@@ -91,9 +106,9 @@ Edit your Claude Desktop configuration file:
 }
 ```
 
-### 2. Cursor IDE Setup
+### 2. Cursor IDE
 
-In your project root, create or edit `.cursor/mcp.json`:
+Create or update `.cursor/mcp.json`:
 
 ```json title=".cursor/mcp.json"
 {
@@ -110,25 +125,25 @@ In your project root, create or edit `.cursor/mcp.json`:
 
 ### 3. Claude Code CLI
 
-Add the server directly from your terminal:
-
 ```bash title="Terminal"
 claude mcp add chatty https://api.chatty.personaliai.com/mcp
 ```
 
 ---
 
-## Authentication & OAuth2 Handshake
+## Authentication, OAuth 2.0 PKCE & Unified Scopes
 
-When using Claude Desktop or other dynamic clients, Chatty supports RFC 7591 Dynamic Client Registration and OAuth2 Discovery:
+Chatty's MCP server supports two authentication modes sharing the same four scopes — **`chat`**, **`read`**, **`write`**, and **`admin`**:
 
-1. The MCP client queries `/.well-known/oauth-protected-resource/mcp`.
-2. The client registers automatically and opens your browser to the Chatty authorization screen.
-3. You approve the connection with your Chatty account credentials.
-4. The client receives a scoped OAuth2 token and begins interacting with your bots.
+1. **OAuth 2.0 Authorization Code with Mandatory PKCE (`S256`)** (RFC 7636):
+   - Discovery metadata is served at `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server`.
+   - Opaque access tokens (`chatty_oat_...`, 1-hour TTL) and refresh tokens (`chatty_ort_...`, 30-day TTL) are stored exclusively as SHA-256 hashes.
+   - Dynamic Client Registration (RFC 7591) is fail-closed on self-hosted servers unless the operator explicitly configures `OAUTH_DCR_INITIAL_ACCESS_TOKEN` (and optional `OAUTH_DCR_ALLOWED_REDIRECT_HOSTS`).
+2. **Scoped Developer API Keys (`chatty_sk_...`)**:
+   - Ideal for Cursor, CI/CD, and headless automation via `Authorization: Bearer chatty_sk_...`.
 
 <Tip>
-When using developer environments like Cursor or headless CI/CD pipelines, you can pass a standard API Key (`chatty_sk_...`) in the `Authorization: Bearer` header to bypass the interactive browser login.
+Self-hosting under a custom domain? Set both <code>CHATTY_BACKEND_URL</code> and <code>CHATTY_FRONTEND_URL</code> in <code>backend/.env</code> so OAuth issuer discovery and the browser consent screen redirect to your domain.
 </Tip>
 
 <PageNav {...prevNext("/guides/mcp")} />

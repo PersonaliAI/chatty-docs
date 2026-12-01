@@ -1,6 +1,6 @@
 export const metadata = {
   title: "WooCommerce Integration",
-  description: "Connect your WooCommerce store to Chatty for live product search, instant order tracking, real-time catalog sync, and interactive shopping in chat."
+  description: "Connect your WooCommerce store to Chatty for live product search, instant verified order tracking, real-time webhook catalog sync, and interactive shopping in chat."
 }
 
 import { Note, Tip, Warning, Info } from "@/components/mdx/Callout"
@@ -11,49 +11,51 @@ import { prevNext } from "@/lib/navigation"
 
 # WooCommerce Integration
 
-Transform your Chatty AI bot into a high-converting 24/7 sales assistant for your WooCommerce store. The native WooCommerce integration allows Chatty to answer customer questions with real-time catalog data, display interactive product cards, check live inventory, and track customer orders securely inside the chat window.
+Transform your Chatty AI agent into a 24/7 conversational shopping and post-purchase support assistant for WooCommerce (`backend/app/routers/woocommerce.py` & `backend/app/services/woocommerce_service.py`). Chatty synchronizes your store catalog into PostgreSQL `pgvector`, displays interactive product cards, answers multimodal product-photo inquiries, and performs identity-verified live order lookups.
 
 ```mermaid
 flowchart LR
-  subgraph Customer ["Visitor Interaction"]
-    V["Customer in Chat"]
+  subgraph Customer ["Shopper Interaction"]
+    V["Shopper (Web / WhatsApp / Voice)"]
   end
-  subgraph Chatty ["Chatty Engine"]
-    W["Widget / WhatsApp"]
-    A["AI Shopping Agent"]
-    K["Vector + Catalog Index"]
+  subgraph Chatty ["Chatty Commerce Engine"]
+    W["Widget / Omnichannel Adapter"]
+    A["AI Shopping & Order Agent"]
+    K["pgvector Multimodal Catalog Index"]
+    Q["Durable Redis Worker (woocommerce.sync)"]
   end
   subgraph Woo ["WooCommerce Store"]
-    REST["WooCommerce REST API"]
-    WH["WooCommerce Webhooks"]
-    Store["Products & Orders"]
+    REST["WooCommerce REST API v3"]
+    WH["Signed WooCommerce Webhooks"]
+    Store["Products, Variations & Orders"]
   end
 
   V <--> W
   W <--> A
   A <--> K
-  A -- "Live Order / Stock Query" --> REST
+  A -- "Verified Order / Live Stock Lookup" --> REST
   Store --> WH
-  WH -- "Real-time updates" --> K
+  WH -- "HMAC-verified real-time updates" --> Q
+  Q --> K
   REST <--> Store
 ```
 
 ---
 
-## Key Features
+## Key Capabilities
 
 <CardGroup cols={2}>
-  <Card title="Live Product Discovery" icon="🛍️">
-    Semantic vector search understands natural queries like *"Do you have running shoes with extra arch support under $120?"* and returns relevant, in-stock products.
+  <Card title="Multimodal Product Discovery" icon="🛍️">
+    Semantic hybrid search and image matching understand natural queries and uploaded product photos, returning live price, variations, and stock status.
   </Card>
-  <Card title="Interactive Product Cards" icon="💳">
-    Displays visual product cards with images, formatted store currency, current stock status, and direct **Add to Cart** or **Checkout** links.
+  <Card title="Interactive Product & Checkout Cards" icon="💳">
+    Renders rich product cards with thumbnails, sale pricing, stock badges, and direct product or **Add to Cart** links in web chat and WhatsApp.
   </Card>
-  <Card title="Automated Order Tracking" icon="📦">
-    Visitors can ask *"Where is my order #12450?"*. Chatty securely validates their email or phone number, then displays carrier tracking, shipping status, and fulfillment updates.
+  <Card title="Verified Order Tracking" icon="📦">
+    Validates the shopper's billing email or phone before querying live WooCommerce order status, fulfillment state, and carrier tracking links.
   </Card>
-  <Card title="Real-Time Catalog Sync" icon="🔄">
-    When products are added, updated, or marked out of stock in WooCommerce, Chatty automatically syncs via signed webhooks with zero manual re-indexing.
+  <Card title="Signed Real-Time Webhook Sync" icon="🔄">
+    Processes `product.created`, `product.updated`, `product.deleted`, `order.created`, and `order.updated` webhooks with per-store Redis concurrency locks.
   </Card>
 </CardGroup>
 
@@ -61,131 +63,68 @@ flowchart LR
 
 ## Connecting Your Store
 
-Chatty supports both **1-Click OAuth Connection** (recommended for non-technical store owners) and **Manual API Key Setup** (for staging, intranet, or custom WooCommerce deployments).
+### Method A: 1-Click WooCommerce Auth Flow (Recommended)
 
-### Method A: 1-Click OAuth Setup (Recommended)
+1. Open **Chatty Dashboard &rarr; Bot Settings &rarr; Integrations &rarr; WooCommerce** (backed by `POST /api/bots/{bot_id}/integrations/woocommerce/authorize-url`).
+2. Enter your store's public HTTPS URL (e.g. `https://mystore.com`) and click **Connect with WooCommerce**.
+3. Approve Read/Write API permissions on your WordPress/WooCommerce screen.
+4. WooCommerce posts encrypted credentials to `POST /api/integrations/woocommerce/auth-callback`, stores consumer keys encrypted at rest with **AES-256-GCM**, registers real-time webhooks, and triggers initial catalog indexing.
 
-1. Open **Chatty Dashboard → Bot Settings → Integrations → WooCommerce**.
-2. Enter your store's public HTTPS URL (e.g. `https://mystore.com`).
-3. Click **Connect with WooCommerce**.
-4. You will be redirected to your WordPress admin screen asking to approve API permissions for Chatty.
-5. Click **Approve**. WooCommerce automatically provisions read/write keys and registers real-time webhooks back to Chatty.
+### Method B: Manual REST API Key Provisioning
 
-### Method B: Manual API Key Provisioning
+1. In WP-Admin, navigate to **WooCommerce &rarr; Settings &rarr; Advanced &rarr; REST API &rarr; Add Key**.
+2. Choose **Read/Write** permissions and generate your **Consumer Key** (`ck_...`) and **Consumer Secret** (`cs_...`).
+3. Enter your Store URL, Consumer Key, and Consumer Secret in **Chatty Dashboard &rarr; Integrations &rarr; WooCommerce** and click **Save &amp; Test Connection**.
+4. Click **Register Webhooks** (`POST /api/bots/{bot_id}/integrations/woocommerce/register-webhooks`) to enable real-time delta updates.
 
-If your WordPress server blocks OAuth callbacks or runs behind Cloudflare Access, configure keys manually:
-
-1. In WordPress WP-Admin, navigate to **WooCommerce → Settings → Advanced → REST API**.
-2. Click **Add Key**.
-   - **Description**: `Chatty AI Integration`
-   - **User**: Select an admin or shop manager user
-   - **Permissions**: **Read/Write** (required to auto-register webhooks and query live orders)
-3. Click **Generate API Key**. Copy the **Consumer Key** (`ck_...`) and **Consumer Secret** (`cs_...`).
-4. In Chatty Dashboard, enter:
-   - **Store URL**: `https://mystore.com`
-   - **Consumer Key**: `ck_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
-   - **Consumer Secret**: `cs_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
-5. Click **Save & Test Connection**.
-
-<Tip title="SSL Certificate Required">
-WooCommerce REST API v3 strictly requires HTTPS. Ensure your store serves a valid SSL certificate; HTTP connections are rejected by WooCommerce core for security.
+<Tip title="HTTPS & Durable Queue Note">
+WooCommerce REST API v3 requires valid HTTPS certificates. For self-hosted production deployments running large catalog syncs, configure <code>CHATTY_JOB_QUEUE_URL</code> and run <code>python -m app.workers.webhook_worker</code> so sync jobs serialize safely per store across API restarts.
 </Tip>
 
 ---
 
 ## Bi-Directional Webhook Synchronization
 
-Once connected, Chatty automatically registers the following webhook listeners on your WooCommerce store:
-
-| Webhook Event | WooCommerce Topic | Chatty Action |
-|---|---|---|
-| `product.created` | `Product Created` | Indexes new product title, description, attributes, variants, and price into bot knowledge base. |
-| `product.updated` | `Product Updated` | Updates pricing, stock status (`instock` / `outofstock`), sale prices, and description in real time. |
-| `product.deleted` | `Product Deleted` | Removes deleted or trashed products immediately from AI recommendations. |
-| `order.created` | `Order Created` | Caches order metadata for instant conversational tracking. |
-| `order.updated` | `Order Updated` | Updates fulfillment status (e.g. `processing` → `completed`), tracking number, and carrier info. |
-
-### Webhook Delivery Endpoint
-
-WooCommerce sends signed payloads to your bot's dedicated ingestion route:
+Chatty registers signed webhook listeners delivering to:
 
 ```text
 POST https://api.chatty.personaliai.com/api/integrations/woocommerce/webhook/{bot_id}
 ```
 
-Chatty verifies every delivery against the secret provisioned during connection setup. Webhooks that fail HMAC SHA-256 verification are dropped with `401 Unauthorized`.
+| WooCommerce Topic | Chatty Action |
+|---|---|
+| `product.created` | Indexes product title, description, variations, images, and pricing into pgvector. |
+| `product.updated` | Updates live pricing, sale status, stock counts, and variant attributes immediately. |
+| `product.deleted` | Removes deleted or trashed items from AI recommendations. |
+| `order.created` / `order.updated` | Refreshes fulfillment status and shipment tracking metadata. |
+
+Every inbound webhook is verified via **`X-WC-Webhook-Signature`** (HMAC-SHA256 Base64) and deduplicated using **`X-WC-Webhook-Delivery-ID`**. Unsigned or tampered requests are rejected with `401 Unauthorized`.
 
 ---
 
-## Conversational Shopping Experience
+## Order Status Privacy Verification
 
-### Product Recommendation Cards
+Before returning order details, Chatty enforces billing identity verification:
 
-When Chatty detects product inquiry intent, it formats store responses into visual product widgets inside the web chat or rich WhatsApp catalog messages:
-
-```json title="Example Bot Response Action"
-{
-  "role": "assistant",
-  "content": "Here are our top waterproof trail running shoes:",
-  "products": [
-    {
-      "id": 1042,
-      "name": "Apex Waterproof Trail Runner",
-      "price": "$129.00",
-      "regular_price": "$149.00",
-      "on_sale": true,
-      "stock_status": "instock",
-      "permalink": "https://mystore.com/product/apex-trail-runner",
-      "add_to_cart_url": "https://mystore.com/cart/?add-to-cart=1042",
-      "thumbnail": "https://mystore.com/wp-content/uploads/apex-shoe.jpg"
-    }
-  ]
-}
-```
-
-### Direct Cart Actions
-
-You can configure Chatty's CTA behavior in **Widget Settings → Commerce**:
-- **Direct Add to Cart**: Clicking the button adds the item directly to the customer's cart via `/?add-to-cart={product_id}` and opens checkout.
-- **Product Page**: Navigates the visitor to the full product detail page.
-- **WhatsApp Catalog Checkout**: On WhatsApp channels, sends native Meta Catalog items allowing in-app cart collection.
+1. Shopper asks: *"Where is my order #10842?"*
+2. If the session is not already authenticated via a signed customer identity JWT, Chatty requests the billing email or phone number associated with order `#10842`.
+3. Chatty verifies the match via `POST /api/bots/{bot_id}/integrations/woocommerce/order-lookup` and returns order status, line items, and shipment tracking — never exposing raw payment methods or unauthorized personal addresses.
 
 ---
 
-## Order Status & Security Verification
-
-To prevent unauthorized order inspection, Chatty enforces a strict verification challenge before revealing order details:
-
-1. **Visitor Prompt**: *"Where is my order #10842?"*
-2. **Identity Challenge**: If the visitor is not logged into WordPress or their session email is unverified, Chatty prompts:
-   > *"To protect your privacy, please verify the email address or phone number used when placing order #10842."*
-3. **Validation**: Chatty compares the user's input with the billing email/phone on the WooCommerce order.
-4. **Order Summary**: Upon a match, Chatty returns:
-   - Order Status (`Processing`, `Shipped`, `Completed`, `On hold`)
-   - Tracking Carrier & Tracking Number link (supports WooCommerce Shipment Tracking, ShipStation, AfterShip)
-   - Estimated Delivery Date
-   - Line items summary and total amount paid
-
-<Warning title="Customer Privacy Enforcement">
-Chatty will never reveal recipient physical addresses or payment credit card details over chat, regardless of authentication state.
-</Warning>
-
----
-
-## WooCommerce Management API
-
-Developers can manage WooCommerce store links programmatically via the Chatty REST API:
+## WooCommerce Management & Query API
 
 <CodeGroup>
-```bash title="Get Store Status"
-curl -X GET \
-  "https://api.chatty.personaliai.com/api/bots/{bot_id}/integrations/woocommerce" \
+```bash title="Get Store Status & Info"
+curl -X GET "https://api.chatty.personaliai.com/api/bots/{bot_id}/integrations/woocommerce" \
+  -H "Authorization: Bearer chatty_sk_..."
+
+curl -X GET "https://api.chatty.personaliai.com/api/bots/{bot_id}/integrations/woocommerce/store-info" \
   -H "Authorization: Bearer chatty_sk_..."
 ```
 
-```bash title="Connect Store"
-curl -X POST \
-  "https://api.chatty.personaliai.com/api/bots/{bot_id}/integrations/woocommerce/connect" \
+```bash title="Connect Store & Register Webhooks"
+curl -X POST "https://api.chatty.personaliai.com/api/bots/{bot_id}/integrations/woocommerce/connect" \
   -H "Authorization: Bearer chatty_sk_..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -193,19 +132,32 @@ curl -X POST \
     "consumer_key": "ck_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
     "consumer_secret": "cs_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
   }'
-```
 
-```bash title="Trigger Full Re-sync"
-curl -X POST \
-  "https://api.chatty.personaliai.com/api/bots/{bot_id}/integrations/woocommerce/sync" \
+curl -X POST "https://api.chatty.personaliai.com/api/bots/{bot_id}/integrations/woocommerce/register-webhooks" \
   -H "Authorization: Bearer chatty_sk_..."
 ```
 
-```bash title="Disconnect Store"
-curl -X DELETE \
-  "https://api.chatty.personaliai.com/api/bots/{bot_id}/integrations/woocommerce" \
+```bash title="Sync Products & List Catalog / Variations"
+curl -X POST "https://api.chatty.personaliai.com/api/bots/{bot_id}/integrations/woocommerce/sync" \
+  -H "Authorization: Bearer chatty_sk_..."
+
+curl -X GET "https://api.chatty.personaliai.com/api/bots/{bot_id}/integrations/woocommerce/products" \
+  -H "Authorization: Bearer chatty_sk_..."
+```
+
+```bash title="Order / Customer Lookup & Disconnect"
+curl -X POST "https://api.chatty.personaliai.com/api/bots/{bot_id}/integrations/woocommerce/order-lookup" \
+  -H "Authorization: Bearer chatty_sk_..." \
+  -H "Content-Type: application/json" \
+  -d '{"order_id": "10842", "email": "customer@example.com"}'
+
+curl -X DELETE "https://api.chatty.personaliai.com/api/bots/{bot_id}/integrations/woocommerce" \
   -H "Authorization: Bearer chatty_sk_..."
 ```
 </CodeGroup>
+
+<Info>
+You can also inspect status, configure credentials, and trigger WooCommerce catalog syncs directly from Claude Desktop or Cursor using the 3 WooCommerce tools in Chatty's [81-Tool FastMCP Server](/guides/mcp): <code>get_woocommerce_store_status</code>, <code>configure_woocommerce</code>, and <code>sync_woocommerce_products</code>.
+</Info>
 
 <PageNav {...prevNext("/guides/woocommerce")} />

@@ -1,4 +1,4 @@
-export const metadata = { title: "Security & Privacy", description: "Comprehensive security architecture, tenant isolation, anti-SSRF protections, and cryptographic standards in Chatty." }
+export const metadata = { title: "Security & Privacy", description: "Comprehensive security architecture, tenant isolation, anti-SSRF protections, AES-256-GCM encryption, and GDPR readiness in Chatty." }
 
 import { Note, Tip, Warning, Info } from "@/components/mdx/Callout"
 import { Card, CardGroup } from "@/components/mdx/Card"
@@ -8,7 +8,7 @@ import { prevNext } from "@/lib/navigation"
 
 # Security & Privacy Architecture
 
-At Chatty, security is not an afterthought — it is embedded into every layer of our distributed stack. Whether you use Chatty to automate customer support or index proprietary enterprise knowledge, your data is isolated, encrypted, and protected by defense-in-depth controls.
+At Chatty, security is embedded into every layer of our distributed stack. Whether you deploy Chatty Cloud or self-host the MIT open-source containers on Docker or Kubernetes, your data is isolated, encrypted, and protected by defense-in-depth controls.
 
 ---
 
@@ -16,16 +16,16 @@ At Chatty, security is not an afterthought — it is embedded into every layer o
 
 <CardGroup cols={2}>
   <Card title="Tenant Data Isolation" icon="🔒">
-    Strict PostgreSQL <b>Row-Level Security (RLS)</b> guarantees cross-tenant data leaks are physically impossible at the database engine level.
+    Strict PostgreSQL <b>Row-Level Security (RLS)</b> guarantees cross-tenant data leaks are blocked at the database engine level.
   </Card>
   <Card title="Anti-SSRF IP Pinning" icon="🛡️">
-    All outbound URL crawlers resolve DNS pre-flight and block internal subnets (RFC 1918) and cloud metadata services.
+    All outbound URL crawlers, Flow Builder webhook actions, and outbound webhooks resolve DNS pre-flight, block RFC 1918/metadata IPs, and pin TCP sockets.
   </Card>
-  <Card title="Cryptographic Integrity" icon="🔑">
-    Asymmetric <b>JWKS</b> validation for user sessions, SHA-256 API key hashing, and AES-256-GCM encryption for customer BYOK keys.
+  <Card title="Authenticated Cryptography" icon="🔑">
+    Asymmetric <b>JWKS</b> session validation, SHA-256 hashed API/OAuth tokens, and authenticated <b>AES-256-GCM</b> (`v2:`) encryption with zero-downtime key rotation.
   </Card>
-  <Card title="DoS & Stream Protection" icon="⚡">
-    Stream-capped 20MB upload ceilings and distributed Upstash Redis token-bucket rate limiters prevent resource exhaustion.
+  <Card title="DoS & Supply-Chain Protection" icon="⚡">
+    Stream-capped 20MB upload ceilings, Upstash Redis rate limiters, CycloneDX SBOMs, and SLSA build provenance attestations on every release.
   </Card>
 </CardGroup>
 
@@ -33,17 +33,15 @@ At Chatty, security is not an afterthought — it is embedded into every layer o
 
 ## Outbound Network Defense: Anti-SSRF Engine
 
-When a bot indexes a website or fetches a webhook URL, naive HTTP fetchers are vulnerable to Server-Side Request Forgery (SSRF), which attackers exploit to query cloud metadata services or internal microservices.
-
-Chatty implements an **Anti-SSRF IP Pinning Fetcher**:
+When a bot crawls a website, executes a Flow Builder webhook node, or dispatches outbound webhooks, Chatty routes requests through `backend/app/core/ssrf.py` — an **Anti-SSRF IP Pinning Fetcher**:
 
 ```mermaid
 flowchart TD
-    UserURL["Target URL to Crawl<br/>https://example.com/docs"] --> DNSResolve["Pre-flight DNS Resolution<br/>(Extract all A / AAAA IP addresses)"]
+    UserURL["Target URL to Fetch<br/>https://example.com/docs"] --> DNSResolve["Pre-flight DNS Resolution<br/>(Extract all A / AAAA IP addresses)"]
     DNSResolve --> SubnetCheck{"Is IP Private, Loopback,<br/>Link-Local, or Metadata?"}
     SubnetCheck -- "Yes (169.254.169.254, 10.0.0.0/8, etc.)" --> Abort["400 Bad Request<br/>SSRF Blocked"]
-    SubnetCheck -- "No (Public Routable IP)" --> SocketPin["Pinned TCP Socket Request<br/>(Direct connect to verified IP)"]
-    SocketPin --> IngestContent["Stream Document Content"]
+    SubnetCheck -- "No (Public Routable IP)" --> SocketPin["Pinned TCP Socket Request<br/>(Redirects disabled or re-validated)"]
+    SocketPin --> IngestContent["Process Verified Response"]
 ```
 
 ### Prohibited Subnets
@@ -53,7 +51,7 @@ Any address falling within the following ranges is rejected immediately:
 - `169.254.169.254/32` (AWS, GCP, Azure Instance Metadata Services)
 - `::1`, `fc00::/7`, `fe80::/10` (IPv6 loopback, unique local, and link-local)
 
-Furthermore, the socket connection is pinned directly to the resolved IP address to defeat **DNS rebinding attacks**.
+Pinning the TCP connection directly to the verified IP defeats **DNS rebinding attacks** even across multi-hour webhook retry windows.
 
 ---
 
@@ -61,16 +59,19 @@ Furthermore, the socket connection is pinned directly to the resolved IP address
 
 <AccordionGroup>
   <Accordion title="Asymmetric JWKS Key Verification">
-    User sessions authenticate using asymmetric JSON Web Key Sets (JWKS). The backend verifies RSA/ECDSA digital signatures using rotating public keys provided by our authentication service, eliminating shared-secret vulnerabilities.
+    User dashboard sessions authenticate via Supabase Auth asymmetric JSON Web Key Sets (JWKS). The backend verifies RSA/ECDSA signatures using rotating public keys, eliminating shared-secret JWT risks.
   </Accordion>
-  <Accordion title="API Key Storage & Hashing">
-    Secret API keys (`chatty_sk_...`) are displayed to developers **only once** upon generation. The database stores only a salted SHA-256 hash. API authentication validates incoming tokens using constant-time string comparison (`hmac.compare_digest`) to prevent timing side-channel attacks.
+  <Accordion title="Unified Scopes for API Keys & OAuth 2.0 PKCE">
+    Developer API keys (`chatty_sk_...`) and MCP OAuth 2.0 tokens (`chatty_oat_...` / `chatty_ort_...`) share one unified scope vocabulary: **`chat`**, **`read`**, **`write`**, and **`admin`**. Only SHA-256 hashes are stored in PostgreSQL, compared in constant time (`hmac.compare_digest`), and Dynamic Client Registration (RFC 7591) fails closed unless `OAUTH_DCR_INITIAL_ACCESS_TOKEN` is provisioned by the operator.
   </Accordion>
-  <Accordion title="Bring Your Own Key (BYOK) Encryption">
-    If you supply your own OpenAI, Anthropic, or Google Gemini API keys, they are encrypted with **AES-256-GCM** using an isolated master key stored in secret management. Keys are decrypted solely in volatile worker RAM during an active inference call and are never exposed via APIs.
+  <Accordion title="AES-256-GCM Secret Envelope & Zero-Downtime Rotation">
+    BYOK LLM keys, OAuth tokens, and omnichannel/WAHA credentials are encrypted at rest in `app/core/crypto.py` using authenticated **AES-256-GCM** (`v2:<base64url(nonce_12B || ciphertext || tag_16B)>`) derived from `BYOK_ENCRYPTION_KEY`. Legacy **Fernet** (`gAAAA`) tokens decrypt transparently during upgrades, corrupted or tampered payloads fail closed with `ValueError`, and zero-downtime key rotation is supported via `BYOK_ENCRYPTION_PREVIOUS_KEYS`.
   </Accordion>
-  <Accordion title="Session-Bound Meeting Tokens">
-    Calendar scheduling and rescheduling links use cryptographically random session tokens bound to specific meeting UUIDs, preventing Insecure Direct Object Reference (IDOR) attacks.
+  <Accordion title="Cryptographic Webhook Verification">
+    Outbound webhooks emit Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<base64>`) alongside legacy `X-Chatty-Signature`. Inbound channels enforce provider-native cryptographic validation across Polar.sh, Meta Graph API, TikTok, Telegram, Twilio, Slack, and WooCommerce.
+  </Accordion>
+  <Accordion title="Session-Bound Meeting & Visitor Identity Tokens">
+    Calendar booking/rescheduling links use cryptographically random tokens bound to meeting UUIDs, and logged-in visitor identity requires short-lived server-minted HS256 JWTs passed to `window.Chatty.identify(token)`.
   </Accordion>
 </AccordionGroup>
 
@@ -78,37 +79,35 @@ Furthermore, the socket connection is pinned directly to the resolved IP address
 
 ## Frame & Cross-Origin Security
 
-To protect your brand and prevent malicious third parties from hijacking your AI bot, Chatty enforces strict frame-ancestor rules:
+To prevent unauthorized sites from embedding or framing your bot:
 
-1. **Domain Allowlist**: Every bot configuration includes an approved list of origins (e.g. `yourcompany.com`, `app.yourcompany.com`).
-2. **CSP Header Injection**: When the widget loads inside an iframe, the backend verifies the parent origin and injects:
-   ```http
-   Content-Security-Policy: frame-ancestors https://yourcompany.com https://app.yourcompany.com;
-   ```
-3. **Unauthorized Embed Defense**: If an unapproved domain attempts to frame your widget, browsers enforce the CSP policy and blank the iframe.
+1. **Domain Allowlist**: Every bot configuration enforces an approved origin list (e.g. `yourcompany.com`, `app.yourcompany.com`).
+2. **CSP Header Injection**: For iframe embeds, the backend verifies the parent origin and injects `Content-Security-Policy: frame-ancestors ...`.
+3. **HTML & URL Sanitization**: Both the standalone Shadow DOM widget and `@personaliai/react-widget` sanitize rendered HTML/Markdown and block unsafe URI schemes (`javascript:`, `data:`, `vbscript:`).
 
 ---
 
-## Resource Protection & DoS Ceilings
+## Resource Protection, Probes & DLP
 
-AI models and vector databases are computationally intensive. Chatty deploys multiple guardrails to guarantee 99.9% uptime:
-
-- **Streaming Upload Limit**: Multimodal document and voice uploads are piped through a streaming chunk counter. If any upload exceeds 20MB, the stream terminates immediately.
-- **Distributed Redis Rate Limiting**: Every public endpoint is protected by an Upstash Redis token bucket algorithm partitioned by client IP (for widget sessions) or API key.
-- **Strict Query Length**: Inbound user prompt texts are capped at 4,000 characters. Null bytes, control characters, and recursive escape sequences are stripped before reaching the LLM tokenizer.
+- **Streaming Upload Limit**: Document and media uploads enforce a streaming 20MB ceiling.
+- **Distributed Rate Limiting**: Public endpoints are protected by Upstash Redis rate limiters with automatic in-memory fallback.
+- **Automated DLP / PII Scrubbing**: `app/services/pii_service.py` redacts Luhn-verified credit cards, US SSNs, exposed Bearer/API tokens, and ISO 7064 MOD 97-10 IBANs prior to LLM inference.
+- **Operational Endpoints**: `/health` (liveness), `/readyz` (readiness), `/health/deep` (protected by `X-Function-Secret`), and `/metrics` (Prometheus metrics optionally gated by `METRICS_TOKEN`).
 
 ---
 
-## Compliance, Privacy & GDPR
+## GDPR Readiness, Vulnerability Disclosure & Support Policy
 
-Chatty empowers enterprise teams to meet global regulatory standards including GDPR, CCPA, and HIPAA privacy rules:
+Chatty ships built-in controls to support **GDPR** and **CCPA** compliance workflows:
 
-- **Right to Access & Portability**: Export all data associated with a bot, visitor session, or conversation thread via `GET /api/admin/gdpr/export`.
-- **Right to Erasure**: Permanently purge an individual visitor's entire conversation and lead record using `DELETE /api/v1/conversations/{session_id}` or directly through the Live Inbox.
-- **Configurable Retention**: Define automated data retention windows (e.g. 30, 60, or 90 days) to automatically drop historical chat logs.
+- **Right of Access & Portability**: Export bot data (`GET /api/admin/gdpr/export`) or full account data (`GET /api/account/gdpr/export`).
+- **Right to Erasure**: Cascading contact erasure (`DELETE /api/admin/inbox/contacts/{id}`), full account deletion (`POST /api/account/gdpr/delete`), and visitor self-service session erasure inside the widget.
+- **Configurable Retention**: Automated 90-day anonymous conversation cutoff plus on-demand purge (`POST /api/bots/{id}/retention/purge`).
+- **Legal Documentation**: Published [Data Processing Addendum (DPA)](https://chatty.personaliai.com/dpa) and [Sub-processor Registry](https://chatty.personaliai.com/subprocessors).
+- **Coordinated Disclosure & LTS Security Backports**: Follow [SECURITY.md](https://github.com/PersonaliAI/chatty/blob/main/SECURITY.md) or RFC 9116 `/.well-known/security.txt`. Security fixes are backported to both the current minor release line (`2.3.x`) and the previous minor release line (`2.2.x`).
 
 <Note>
-Need an enterprise Data Processing Agreement (DPA) or SOC2 report? Contact our compliance team at <b>security@personaliai.com</b>.
+Report security vulnerabilities privately via [GitHub Security Advisories](https://github.com/PersonaliAI/chatty/security/advisories/new) or <b>security@personaliai.com</b> (48-hour acknowledgment SLA). For signed enterprise DPAs, contact <b>privacy@personaliai.com</b>.
 </Note>
 
 <PageNav {...prevNext("/security")} />

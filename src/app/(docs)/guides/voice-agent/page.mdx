@@ -50,15 +50,17 @@ graph LR
 
 ## Generating Client Room Tokens
 
-To initiate a voice call from your frontend or custom mobile application, request a secure LiveKit connection token from the Chatty API:
+To initiate a voice call from your frontend or custom mobile application, request a short-lived LiveKit connection token from the Chatty widget voice token endpoint (`POST /api/widget/voice/token`). For credential-backed `ci-*` visitor sessions, include the visitor's `X-Chatty-Visitor` header issued by `POST /api/widget/identity`:
 
 ```bash
-curl -X POST https://api.chatty.personaliai.com/api/voice/token \
-  -H "Authorization: Bearer YOUR_BOT_ID" \
+curl -X POST https://api.chatty.personaliai.com/api/widget/voice/token \
   -H "Content-Type: application/json" \
+  -H "X-Chatty-Visitor: YOUR_VISITOR_TOKEN" \
   -d '{
     "bot_id": "YOUR_BOT_ID",
-    "visitor_id": "visitor_user_123"
+    "session_id": "ci-visitor-session-uuid",
+    "participant_name": "Visitor",
+    "visitor_timezone": "UTC"
   }'
 ```
 
@@ -66,14 +68,15 @@ curl -X POST https://api.chatty.personaliai.com/api/voice/token \
 
 ```json
 {
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "server_url": "wss://livekit.chatty.personaliai.com",
-  "room_name": "call_bot_123_visitor_user_123"
+  "serverUrl": "wss://your-project.livekit.cloud",
+  "participantToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "roomName": "chatty-YOUR_BOT_ID-ci-visitor-session-uuid",
+  "participantName": "Visitor"
 }
 ```
 
 <Tip>
-Connect to the `server_url` using LiveKit Client SDKs (`livekit-client` in JavaScript/TypeScript, Swift for iOS, Kotlin for Android).
+Connect to `serverUrl` with `participantToken` using the LiveKit Client SDKs (`livekit-client` in JavaScript/TypeScript, Swift for iOS, Kotlin for Android).
 </Tip>
 
 <PageNav {...prevNext("/guides/voice-agent")} />

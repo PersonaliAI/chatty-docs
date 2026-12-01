@@ -6,7 +6,47 @@ import { prevNext } from "@/lib/navigation"
 
 # Changelog
 
-Release notes for the Chatty platform and API.
+Release notes for the Chatty platform, API, SDKs, and cloud-native infrastructure. See also the repository [`CHANGELOG.md`](https://github.com/PersonaliAI/chatty/blob/main/CHANGELOG.md).
+
+---
+
+## November 2026
+
+### 2026-11-29 — Enterprise Hardening, Kubernetes Helm Chart & Supply-Chain Security (v2.3.x)
+
+**Security & Cryptography**
+- Upgraded `backend/app/core/crypto.py` to authenticated **AES-256-GCM** (`v2:` versioned envelope) with transparent backward-compatible **Fernet** (`gAAAA`) decryption and zero-downtime key rotation via `BYOK_ENCRYPTION_PREVIOUS_KEYS`.
+- Added Standard Webhooks outbound signature headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`) alongside legacy `X-Chatty-Signature`.
+- Hardened `frontend/Dockerfile` (`patch-package` ordering + `HEALTHCHECK` + `NEXT_PUBLIC_POLAR_PORTAL_URL`), `backend/Dockerfile`, `backend/Dockerfile.voice-worker`, `docker-compose.yml` (authenticated Redis, pinned WAHA with `WAHA_API_KEY` & dashboard disabled by default), and `render.yaml`.
+- Published expanded GDPR [Sub-processor Registry](https://chatty.personaliai.com/subprocessors) and updated [Data Processing Addendum (DPA)](https://chatty.personaliai.com/dpa).
+
+**Cloud-Native & Supply Chain**
+- Added production Kubernetes Helm chart (`deploy/helm/chatty/`) with HPA, PodDisruptionBudgets, NetworkPolicies, External Secrets support, and Prometheus `ServiceMonitor`.
+- Added `/metrics` Prometheus exposition endpoint (gated by optional `METRICS_TOKEN`), `/health/live`, `/health/ready`, `/readyz`, and `/health/deep`.
+- Launched automated release workflow (`.github/workflows/release.yml`) publishing multi-arch GHCR images (`chatty-api`, `chatty-frontend`, `chatty-voice-worker`) with CycloneDX SBOMs and SLSA build provenance attestations.
+- Upgraded CI with pinned Gitleaks (`v8.24.2`), Ruff, Mypy, Bandit, blocking `pip-audit` & `npm audit --audit-level=high`, Hadolint, Trivy FS/IaC scans, `voice_agent_cli/tests/`, and `@personaliai/react-widget` CI.
+
+---
+
+## October 2026
+
+### 2026-10-29 — Polar.sh Billing, 81 FastMCP Tools & 7-Channel Omnichannel Hub (v2.3.0)
+
+- **Polar.sh Merchant of Record**: Primary billing webhook (`POST /webhook/polar`) and customer portal (`NEXT_PUBLIC_POLAR_PORTAL_URL`) replacing legacy Lemon Squeezy configuration.
+- **81-Tool FastMCP Server**: Expanded `/mcp` control plane to 81 verified tools across 13 categories plus live voice/screenshot resources and guided workflows, unified under `chat`, `read`, `write`, `admin` OAuth 2.0 PKCE scopes.
+- **7-Channel Omnichannel Hub**: Unified WhatsApp Cloud API, Facebook Messenger, Instagram Direct, TikTok Business Messaging, Telegram Bot, Twilio Two-Way SMS (with TCPA opt-out), Inbound Support Email (Resend/Postmark/SendGrid), and Slack escalations.
+- **`@personaliai/react-widget` v0.3.0**: Headless streaming chat hooks, modular `./chat`, `./voice`, and `./cards` sub-path exports, and widget HTML/URL sanitization hardening.
+- **Campaign Delivery Ledger & Durable Redis Workers**: Atomic scheduling leases, frequency caps, quiet hours, and dead-letter replay (`scripts/replay_dead_letter.py`).
+
+---
+
+## September 2026
+
+### 2026-09-15 — LiveKit WebRTC Voice Studio, WooCommerce & WordPress Sync (v2.2.0)
+
+- **LiveKit Voice Agent Studio**: Modular pipeline & multimodal realtime audio modes, 5 reactive visualizers (`wave`, `bar`, `grid`, `radial`, `aura`), dedicated `Dockerfile.voice-worker`, and `POST /api/widget/voice/reset`.
+- **WooCommerce & WordPress Native Sync**: 1-click WooCommerce OAuth/REST integration, real-time signed webhooks, verified order lookup, and official GPL-2.0 WordPress plugin (`[chatty_widget]` & `[personaliai_chat]`).
+- **Next.js 16 & React 19**: Upgraded dashboard and embeddable runtime to Next.js 16, React 19, and Tailwind CSS v4.
 
 ---
 
@@ -14,73 +54,33 @@ Release notes for the Chatty platform and API.
 
 ### 2026-08-31 — Per-member dashboard permissions
 
-- Team roles (`admin`/`agent`) now actually control access: each invited member's dashboard tabs
-  (Inbox, Knowledge, Customizer, Settings, Voice Agent, Team, Billing, BYOK, Webhooks) are
-  individually grantable, editable any time by the owner or an admin with the Team permission.
-- **Admin** defaults to everything except Billing, BYOK keys, and Webhooks — those stay owner-only
-  unless explicitly granted.
+- Team roles (`admin`/`agent`) now control access per tab (Inbox, Knowledge, Customizer, Settings, Voice Agent, Team, Billing, BYOK, Webhooks).
+- **Admin** defaults to everything except Billing, BYOK keys, and Webhooks — those stay owner-only unless explicitly granted.
 - **Agent** defaults to Inbox only.
-- Deleting a conversation now requires owner/admin — an agent can reply but not erase history.
+- Deleting a conversation requires owner/admin — agents can reply without erasing history.
 
 ---
 
 ### 2026-08-30 — Native voice calls in the mobile SDKs (v1.1.0)
 
-- `ChattyVoiceCallView` (iOS, React Native) and `ChattyVoiceCallScreen` (Android) — a live,
-  full-duplex voice call with the bot, matching the web widget's voice call experience: real-time
-  transcript, mic level meter, mute/hang-up controls, themed per the bot's active design.
-- Opt-in per platform via a separate dependency (`ChattySDKVoice` product on iOS,
-  `io.livekit:livekit-android` on Android, `livekit-client`/`@livekit/react-native` peer deps on
-  React Native) — apps that don't use voice don't pay for LiveKit's footprint.
-- See [Mobile SDKs → Voice calls](/guides/mobile-sdks#voice-calls) for setup per platform.
+- `ChattyVoiceCallView` (iOS, React Native) and `ChattyVoiceCallScreen` (Android, Flutter) — full-duplex voice calls matching the web widget experience with live transcript, mute/hang-up controls, and theme parity.
+- Opt-in LiveKit dependency per platform so apps that do not use voice keep minimal binary footprint.
 
 ---
 
 ### 2026-08-17 — Live voice calls on the web widget
 
-- Enable **Voice Agent** for a bot and a phone icon appears in the widget header — tapping it
-  starts a live, full-duplex spoken conversation with the bot right inside the widget (real-time
-  transcript, mic level meter, mute/hang-up), no extra embed code required.
-- Same feature now ships identically on WordPress (via the shared `widget.js`) and all three mobile
-  SDKs — see the entry above.
-- Distinct from voice **messages** (a visitor recording and sending one audio clip in text chat) —
-  both can be enabled together.
+- Enabling **Voice Agent** surfaces a live full-duplex WebRTC call button inside the widget header with real-time transcript and audio visualizer.
 
 ---
 
 ## July 2026
 
-### 2026-07-07 — API v1 security & new endpoints
+### 2026-07-07 — API v1 security & 90+ language support
 
-**Security hardening**
-- Per-key scopes: `chat`, `read`, `write`, `admin`. Keys default to `chat,read`. Admin scope satisfies any scope check.
-- IP allowlist per API key (CIDR or exact IP supported via the `allowed_ips` field).
-- Sliding-window rate limits: 120 req/min per IP, 60 req/min per key.
-- Audit log: every public API call is written to `chatty_api_audit_log` with key, bot, endpoint, method, IP, request ID, status code, and latency.
-- Security headers on all responses: CSP `default-src 'none'`, HSTS with preload, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`.
-- `X-Request-ID` header echoed or generated on every response.
-
-**New endpoints**
-- `GET /api/v1/conversations/{session_id}` — fetch a single thread
-- `DELETE /api/v1/conversations/{session_id}` — clear a session
-- `GET /api/v1/knowledge` — list knowledge sources
-- `POST /api/v1/knowledge` — add text or URL source
-- `DELETE /api/v1/knowledge/{source_id}` — remove a source
-- `GET /api/v1/analytics` — aggregated message/session/lead totals
-- `PATCH /api/v1/api-keys/{key_id}` — update key name, scopes, or IP allowlist
-
-**API key management**
-- `POST /api/v1/api-keys` now accepts `scopes` and `allowed_ips` fields.
-- `GET /api/v1/api-keys` now returns `scopes` and `allowed_ips` per key.
-
----
-
-### 2026-07-07 — 90+ language support
-
-- Response language selector expanded from 8 to 90+ languages with regional variants.
-- Languages grouped by region in the dashboard dropdown.
-- Auto-mirror mode (default) detects visitor language per message.
-- Force a specific language via the `response_language` bot setting or `response_language` chat request parameter.
+- Per-key scopes (`chat`, `read`, `write`, `admin`), CIDR IP allowlists (`allowed_ips`), sliding-window rate limits, immutable `chatty_api_audit_log`, and strict security headers (`CSP`, `HSTS`, `X-Request-ID`).
+- Added conversation, knowledge, analytics, and API key management v1 endpoints.
+- Expanded response language selector and auto-mirroring to 90+ languages.
 
 ---
 
@@ -88,39 +88,26 @@ Release notes for the Chatty platform and API.
 
 ### 2026-06-28 — BYOK (Bring Your Own Key)
 
-- Support for customer-owned API keys for OpenAI, Anthropic, Google Gemini, and OpenRouter.
-- Keys encrypted at rest with AES-256-GCM.
-- Write-only: stored key is never returned to the client.
-- Remove key at any time to revert to Chatty's shared inference pool.
+- Per-bot customer-owned API keys for OpenAI, Anthropic, Google Gemini, and OpenRouter (write-only, encrypted at rest).
+
+### 2026-06-15 — Outbound Webhooks
+
+- Bot-level webhook subscriptions with HMAC-SHA256 payload signing and exponential backoff retries.
+
+### 2026-06-04 — Analytics, Scheduled Crawls & Cloud Storage Sync
+
+- Analytics dashboard, scheduled URL re-crawls, Google Drive & OneDrive sync, and topic guardrails.
 
 ---
 
-### 2026-06-15 — Webhooks
+## May 2026
 
-- Bot-level webhook endpoints: register URLs to receive `lead.created`, `message.user`, `message.assistant`, `session.started`, `session.ended` events.
-- HMAC-SHA256 payload signing with your webhook secret.
-- Automatic retry with exponential back-off (7 attempts over ~8 hours).
+### 2026-05-20 — Initial Public Release (v1.0.0)
 
----
-
-### 2026-06-04 — Analytics dashboard & scheduling
-
-- **Analytics tab** in the dashboard with message counts, session counts, lead counts, and thumbs up/down feedback rates.
-- **Scheduled Knowledge crawls** — set hourly/daily/weekly re-crawl for URL sources.
-- **Google Drive & OneDrive sync** — auto-retrain when connected documents change.
-- **Guardrails panel** — configure topic restrictions and fallback messages.
-- **Custom CSS/JS injection** — per-bot style and script overrides for the widget.
+- First open-source release of Chatty API v1, Next.js dashboard, Shadow DOM embeddable widget, pgvector RAG, and OpenAPI documentation (`/docs` and `/redoc`).
 
 ---
 
-### 2026-05-20 — Chat API v1
-
-- First public API release: `POST /api/v1/chat`, `GET /api/v1/bot`, `GET /api/v1/leads`, `GET /api/v1/conversations`, `GET /api/v1/usage`.
-- API key management endpoints in the dashboard and via API.
-- OpenAPI documentation at `/docs` and `/redoc`.
-
----
-
-<Note>Looking for a feature? Join the [Discord community](https://discord.gg/personaliai) or email [support@personaliai.com](mailto:support@personaliai.com).</Note>
+<Note>Looking for a feature or roadmap item? Check [`ROADMAP.md`](https://github.com/PersonaliAI/chatty/blob/main/ROADMAP.md), join [GitHub Discussions](https://github.com/PersonaliAI/chatty/discussions), or email [support@personaliai.com](mailto:support@personaliai.com).</Note>
 
 <PageNav {...prevNext("/changelog")} />

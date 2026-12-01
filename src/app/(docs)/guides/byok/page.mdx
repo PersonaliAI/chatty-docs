@@ -6,14 +6,11 @@ import { prevNext } from "@/lib/navigation"
 
 # Bring Your Own Key (BYOK)
 
-BYOK lets you power your Chatty bot with your own API key from OpenAI, Anthropic, or OpenRouter — your key, your quota, your cost.
+BYOK lets you power your Chatty bot with your own API key from OpenAI, Anthropic, Groq, or OpenRouter — your key, your quota, your cost.
 
-<Warning>
-BYOK replies skip Chatty's agentic tool-calling (lead capture, calendar booking, and other actions)
-— that stays Gemini-only, since each provider's function-calling schema differs enough that wiring
-them all in is separate work. BYOK replies are still knowledge-base-grounded (the same RAG-augmented
-system prompt is used), just without the ability to take actions mid-conversation.
-</Warning>
+<Note>
+BYOK models have **full agentic tool-calling parity** with Chatty's built-in Gemini runtime via LiteLLM — including lead capture, calendar booking, order lookups, WooCommerce actions, and external MCP tools — while remaining grounded in your hybrid RAG knowledge base. Make sure the specific model you choose supports OpenAI-compatible function/tool calling.
+</Note>
 
 ## Why BYOK?
 
@@ -24,15 +21,16 @@ system prompt is used), just without the ability to take actions mid-conversatio
 
 ## Supported providers
 
-| Provider | Default model (if you don't set one) |
-|---|---|
-| **OpenAI** | `gpt-4o` |
-| **Anthropic** | `claude-3-5-sonnet-latest` |
-| **OpenRouter** | `mistralai/mistral-large` — or any model listed at [openrouter.ai/models](https://openrouter.ai/models) |
+| Provider | Default model (if you don't set one) | Tool-calling parity |
+|---|---|---|
+| **OpenAI** | `gpt-4o` | Full (`tools=` via LiteLLM) |
+| **Anthropic** | `claude-3-5-sonnet-latest` | Full (`tools=` via LiteLLM) |
+| **Groq** | `llama-3.3-70b-versatile` | Full (`tools=` via LiteLLM) |
+| **OpenRouter** | `mistralai/mistral-large` — or any model listed at [openrouter.ai/models](https://openrouter.ai/models) | Full for tool-capable models |
 
 <Note>Google Gemini isn't a BYOK option — it's Chatty's built-in model and always has full tool-calling support.</Note>
 
-You can set any specific model your provider account supports (e.g. `gpt-4o-mini`, `claude-opus-4-8`) — it isn't validated against a fixed list, so double-check the model name is one your provider actually serves.
+You can set any specific model your provider account supports (e.g. `gpt-4o-mini`, `claude-sonnet-4-5`, `llama-3.3-70b-versatile`) — it isn't validated against a fixed list, so double-check the model name is one your provider actually serves.
 
 ## Setting up BYOK
 
@@ -49,8 +47,9 @@ To remove BYOK and revert to Chatty's shared Gemini model, clear the provider/ke
 
 ## Security model
 
-- Keys are encrypted at rest with Fernet (symmetric AES-128-CBC + HMAC) before being stored in the database.
-- The encryption key (`BYOK_ENCRYPTION_KEY`) is a secret stored in the server environment, never in the database.
+- Keys are encrypted at rest with authenticated **AES-256-GCM** (`v2:` versioned envelope in `backend/app/core/crypto.py`), with transparent backward-compatible legacy Fernet (`gAAAA`) decryption and fail-closed tamper rejection.
+- Zero-downtime key rotation is supported via `BYOK_ENCRYPTION_PREVIOUS_KEYS` (comma-separated previous keys while rotating `BYOK_ENCRYPTION_KEY`).
+- The encryption key (`BYOK_ENCRYPTION_KEY`) is stored strictly in the server environment, never in the database, and the backend fails closed if it is unset.
 - All AI provider calls are made server-side — your key is never exposed to the browser.
 - `GET`-ing your BYOK status never returns the decrypted key — only the provider/model and whether one is configured.
 
